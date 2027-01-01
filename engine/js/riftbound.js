@@ -42,7 +42,7 @@ class Game {
   decision() { return this.q("decision"); }
   legalActions(seat) { const d = this.decision(); return d && d.seat === seat ? d.actions : []; }
   apply(id, seat = null) { const r = this.q("apply", { id, seat }); this.saved.push(id); return r; }
-  botAction(seat, { level = "greedy", iterations = 40 } = {}) { return this.q("bot", { seat, level, iterations }); }
+  botAction(seat, { level = "plan", iterations = 20 } = {}) { return this.q("bot", { seat, level, iterations }); }
   log() { return [...this.saved]; }
   clone() { if (this.epoch !== this.e.epoch) this.build(); return new Game(this.e, this.setup, this.saved, this.e.call({ m: "clone", h: this.h })); }
   free() { if (this.epoch === this.e.epoch) this.e.call({ m: "free", h: this.h }); }

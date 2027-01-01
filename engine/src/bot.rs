@@ -50,7 +50,7 @@ impl Bot {
         let root = g.sim(|x| determinize(x, p, seed));
         let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root)];
         for depth in 0..if main { self.w[27] as usize } else { 1 } {
-            if work() > 12000 { break }
+            if work() > 8000 { break }
             let mut next: Vec<(f32, u16, Game)> = vec![];
             for (_, first, s) in &beam {
                 let o = if depth == 0 { v.to_vec() } else { options(s) };
@@ -89,7 +89,7 @@ impl Bot {
         HUNT.with(|h| h.set(p as u8 + 1)); let r = self.hunt1(g, v, p, salt); HUNT.with(|h| h.set(0)); r
     }
     fn hunt1(&mut self, g: &Game, v: &[u16], p: P, salt: usize) -> Option<u16> {
-        let mut firsts = wins(&g.sim(|x| determinize(x, p, salt as u64)), v, p, salt, 12, 7);
+        let mut firsts = wins(&g.sim(|x| determinize(x, p, salt as u64)), v, p, salt, 12, 7, 8000);
         firsts.truncate(4); if firsts.is_empty() { return None }
         // the line assumed an opponent who does nothing: does it survive one who answers?
         let n = (self.iters / 4).clamp(2, 6); let seeds: Vec<u64> = (0..n).map(|_| self.rand(1 << 30) as u64).collect(); let mut best = (0, 0);
@@ -98,7 +98,7 @@ impl Bot {
                 let mut s = g.sim(|x| determinize(x, p, sd)); if s.apply(i).is_err() { return false } let mut guard = 0;
                 while !s.over() && !resting(&s.g) && guard < 80 { guard += 1; let o = options(&s); let a = if o.len() == 1 { o[0] } else if s.dec().unwrap().p == p { greedy(&s, &o, 1, salt).0 } else { HUNT.with(|h| h.set(0)); let a = greedy(&s, &o, 1, sd as usize & 0xffff).0; HUNT.with(|h| h.set(p as u8 + 1)); a }; if s.apply(a).is_err() { return false } }
                 if s.over() { return s.g.winner == Some(p) }
-                s.g.active == p && reachable(&s.g, p) && !wins(&s, &options(&s), p, salt, 6, 6).is_empty()
+                s.g.active == p && reachable(&s.g, p) && !wins(&s, &options(&s), p, salt, 6, 6, 1500).is_empty()
             }).count();
             if won > best.0 { best = (won, i) }
         }
@@ -112,15 +112,15 @@ fn reachable(g: &G, p: P) -> bool {
     g.active == p && g.winner.is_none() && g.pl[p].score + g.bfs.iter().filter(|b| !b.scored[p]).count() as i16 + more as i16 >= g.victory()
 }
 /// First steps of action orders that win this turn against an opponent who doesn't respond.
-fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize) -> Vec<u16> {
+fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize, most: u32) -> Vec<u16> {
     let mut won: Vec<u16> = vec![]; let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root.sim(|x| x.auto = 27 & !(9 << p)))];
     let start = work();
     for d in 0..depth {
-        if work() - start > 12000 { break }
         let mut next: Vec<(f32, u16, Game)> = vec![]; let mut seen: Vec<(u32, usize, usize)> = vec![];
         for (_, first, s) in &beam {
             let o = if d == 0 { v.to_vec() } else { options(s) };
             for &i in &o {
+                if work() - start > most || work() > 14000 { return won }
                 let Some(x) = s.g.dec.as_ref().and_then(|d| d.opts.get(i as usize)).copied() else { continue };
                 if matches!(x, Opt::EndTurn) { continue }
                 let f = if d == 0 { i } else { *first }; if won.contains(&f) { continue }
@@ -223,7 +223,7 @@ fn choose(g: &Game, v: &[u16], depth: u8, lim: usize, salt: usize) -> (u16, f32)
 fn lasting(g: &G, o: O) -> i16 { let ep = g.o(o).ep; let t: i16 = g.mods.iter().filter(|m| m.o == o && m.ep == ep && m.d == Dur::Turn).map(|m| if let M::Might(n) = m.m { n } else { 0 }).sum(); (g.might_raw(o) - t).max(0) }
 /// What a position is worth, in units of about one Might on the board. The order matches `eval`.
 pub type Weights = [f32; 28];
-pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 0.0, 6.0, 0.15, 6.0, 7.0];
+pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 6.0, 7.0];
 // Positions tried since the decision began: bounds the time a decision can take.
 thread_local! { static WORK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) } }
 fn work() -> u32 { WORK.with(|x| x.get()) }

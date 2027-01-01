@@ -32,7 +32,7 @@ g.view(seat: 0|1|null): View;              // hidden information removed; null =
 g.decision(): Decision | null;             // who must act now and on what; null when the game is over
 g.legalActions(seat): Action[];            // = decision().actions if it is that seat's decision, else []
 g.apply(actionId: number): Event[];        // ordered events; throws if the id isn't legal
-g.botAction(seat, {level?: "greedy"|"search", iterations?: number}): number;  // an action id for the current decision
+g.botAction(seat, {level?: "plan"|"greedy"|"random", iterations?: number}): number;  // an action id for the current decision
 g.log(): number[];                         // all ids applied so far (with seed + decks this is the replay)
 g.clone(): Game;  g.free(): void;
 ```
@@ -182,7 +182,7 @@ Card images, full rules text and printed costs are not repeated in the view. Loo
 
 ## Web worker
 
-The module has no global state besides the wasm instance. In a worker, `load()` again and recreate the game with `rb.replay({seed, decks, first, log})`, or call `botAction` on the main thread with `level: "greedy"`, which takes well under a millisecond.
+The module has no global state besides the wasm instance. In a worker, `load()` again and recreate the game with `rb.replay({seed, decks, first, log})`, or call `botAction` on the main thread. `level: "plan"` (the default) plans whole turns and wins about 7 of 10 games against `"greedy"`, which looks one action ahead and answers in a few milliseconds. `plan` needs about 20 ms on average, but single decisions, mostly when a win is in reach, can take seconds, so a screen should run it in a worker or show that the bot is thinking.
 
 ## Changes
 

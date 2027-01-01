@@ -34,7 +34,7 @@ pub fn call(q: &Value) -> Result<Value, String> {
             "apply" => { g.apply(q["id"].as_u64().unwrap_or(9999) as u16)?; view::events(g, seat(&q["seat"])) }
             "bot" => {
                 if g.dec().is_none() { return Err("the game is over".into()) }
-                b.kind = match q["level"].as_str() { Some("random") => 0, Some("search") => 2, _ => 1 }; b.iters = q["iterations"].as_u64().unwrap_or(40) as u32; json!(b.pick(g))
+                b.kind = match q["level"].as_str() { Some("random") => 0, Some("greedy") => 1, Some("search") => 2, _ => 3 }; b.iters = q["iterations"].as_u64().unwrap_or(20) as u32; json!(b.pick(g))
             }
             _ => return Err(format!("unknown call {m}")),
         })
