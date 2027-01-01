@@ -25,8 +25,26 @@ export const def = (cat: Catalog, id: string): CardDef => cat.get(id) ?? unknown
 function sized(url: string, w: number): string {
   return url.includes("cmsassets.rgpub.io") ? `${url.split("?")[0]}?auto=format&fit=max&q=80&w=${w}` : url;
 }
+/** Where the painting lies on an upright card, as x, y, width, height. Frame, cost, Might, type tag and rules text stay outside. */
+const CARD = [744, 1039] as const;
+const WIDE = [1039, 744] as const;
+const PAINTING = { battlefield: "47 153 945 338", legend: "149 21 491 624", other: "141 52 417 478" };
+/** Some battlefield files are stored as an upright sheet, with the card lying on its left side. */
+const sideways = (c: CardDef): boolean => c.type === "battlefield" && /-744x1039\.\w+(\?|$)/.test(c.image ?? "");
+
+function picture(c: CardDef, mode: "crop" | "full", w: number, viewBox: string, fit: string): string {
+  const [iw, ih] = c.type === "battlefield" && !sideways(c) ? WIDE : CARD;
+  return `<svg class="art art-${mode}" viewBox="${viewBox}" preserveAspectRatio="${fit}" aria-hidden="true"><image href="${esc(sized(c.image!, w))}" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid slice"${sideways(c) ? ` transform="translate(${WIDE[0]} 0) rotate(90)"` : ""} data-art="${esc(c.id)}"/></svg>`;
+}
+
+/** "crop" fills its box with the painting alone. "full" is the whole card, always upright. */
 export function art(c: CardDef, ui: { showArt: boolean }, mode: "crop" | "full", w = 360): string {
   if (!c.image || !ui.showArt || failedArt.has(c.id)) return "";
+  if (mode === "crop") {
+    const area = c.type === "battlefield" || c.type === "legend" ? PAINTING[c.type] : PAINTING.other;
+    return picture(c, mode, w, area, c.type === "battlefield" ? "xMidYMid slice" : "xMidYMin slice");
+  }
+  if (sideways(c)) return picture(c, mode, w, `0 0 ${WIDE.join(" ")}`, "xMidYMid meet");
   return `<img class="art art-${mode}" src="${esc(sized(c.image, w))}" alt="" decoding="async" draggable="false" data-art="${esc(c.id)}">`;
 }
 /** The picture slot of a portrait: a domain sign, and the painting over it once it has loaded. */

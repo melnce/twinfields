@@ -374,8 +374,8 @@ document.addEventListener("contextmenu", (e) => { if ((e.target as HTMLElement).
 
 /** A picture that can't be loaded is taken out; the drawn card under it is complete on its own. */
 document.addEventListener("error", (e) => {
-  const img = e.target as HTMLElement;
-  if (img instanceof HTMLImageElement && img.dataset.art) { markArtFailed(img.dataset.art); img.remove(); }
+  const img = e.target as Element;
+  if ((img instanceof HTMLImageElement || img instanceof SVGImageElement) && img.dataset.art) { markArtFailed(img.dataset.art); img.closest(".art")?.remove(); }
 }, true);
 
 /* ---------- screens ---------- */
