@@ -111,3 +111,24 @@ test("battlefield pictures stay upright and inside the painting", async ({ page 
   }
   expect(files.some((u) => u.includes("-744x1039"))).toBe(true);
 });
+test("the bot thinks in a worker, and plays the same without one", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const logs: string[][] = [];
+  for (const worker of [true, false]) {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.route(/^https:/, (r) => r.abort());
+    if (!worker) await page.addInitScript(() => { (window as { Worker?: unknown }).Worker = undefined; });
+    await page.goto("/?seed=7&decks=azir-vegas-top4,fiora-vegas-top8");
+    await page.locator("#overlay .act").click();
+    expect(page.workers().length).toBe(worker ? 1 : 0);
+    // End each turn without playing, until the bot has had two turns.
+    await expect(async () => {
+      const main = page.locator("#primary [data-key]");
+      if (await main.count()) await main.click({ timeout: 300 }).catch(() => { /* redrawn meanwhile */ });
+      expect(await page.locator("#log .ev-turn").count()).toBeGreaterThanOrEqual(5);
+    }).toPass({ intervals: [100], timeout: 60_000 });
+    logs.push((await page.locator("#log li").allTextContents()).slice(0, 15));
+    await page.close();
+  }
+  expect(logs[0]).toEqual(logs[1]);
+});

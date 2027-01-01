@@ -10,7 +10,9 @@ import { KEYWORDS, LOR_TABLE } from "./glossary.ts";
 import { mockGame, SCENES, type Scene } from "./mock.ts";
 import { cardFace, chainHtml, def, domClass, guide, logHtml, markArtFailed, phaseHtml, scoreHtml, tableHtml, tipHtml, type UiState } from "./render.ts";
 import { startScreen, type StartChoice } from "./start.ts";
-import { load, type Engine, type Setup } from "./wasm/riftbound.inline.js";
+import { Thinker } from "./thinker.ts";
+import { WASM } from "./wasm/bytes.js";
+import { load, type Engine, type Setup } from "./wasm/engine.js";
 import { esc } from "./text.ts";
 import type { Action, CardDef, Catalog, GameEvent, GameView, Permanent, Seat } from "./types.ts";
 
@@ -180,6 +182,7 @@ async function act(a: Action): Promise<void> {
   refresh();
   await bots();
 }
+let thinker: Thinker | undefined;
 async function bots(): Promise<void> {
   const mine = ++run;
   for (;;) {
@@ -187,8 +190,11 @@ async function bots(): Promise<void> {
     if (!d || d.seat === seat) return;
     await sleep(calm.matches ? 250 : 650);
     if (mine !== run || !game) return;
+    // A hard decision can take seconds, so the bot thinks beside the page.
+    const action = setup && game.log ? await thinker?.ask({ setup, log: game.log(), seat: d.seat }) : null;
+    if (mine !== run || !game) return;
     let told: GameEvent[];
-    try { told = step(game.botAction(d.seat)); } catch (e) { return fail(e); }
+    try { told = step(action ?? game.botAction(d.seat)); } catch (e) { return fail(e); }
     refresh();
     await showPlayed(told, mine);
   }
@@ -427,14 +433,18 @@ function menu(): void {
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene");
 if (scene && (SCENES as readonly string[]).includes(scene)) begin(mockGame(cat, scene as Scene), 0, null);
-else load().then((e) => {
-  rb = e;
-  // Tokens are known only to the engine, so they have no picture.
-  for (const c of rb.cards()) {
-    const id = c.id.toUpperCase();
-    if (!cat.has(id)) cat.set(id, { id, name: c.name, type: c.type as CardDef["type"], supertype: c.token ? "token" : null, domains: c.domains as CardDef["domains"], energy: null, power: [], might: c.might, text: c.text, image: null, tags: c.tags });
-  }
-  const seed = Number(params.get("seed"));
-  const [a, b] = (params.get("decks") ?? "").split(",");
-  if (seed && a && b) { const rules: Setup = { seed, decks: [a, b], first: null }; begin(rb.newGame(rules) as unknown as EGame, 0, rules); } else menu();
-}).catch(fail);
+else {
+  const bytes = Uint8Array.from(atob(WASM), (c) => c.charCodeAt(0));
+  load(bytes).then((e) => {
+    rb = e;
+    thinker = new Thinker(bytes);
+    // Tokens are known only to the engine, so they have no picture.
+    for (const c of rb.cards()) {
+      const id = c.id.toUpperCase();
+      if (!cat.has(id)) cat.set(id, { id, name: c.name, type: c.type as CardDef["type"], supertype: c.token ? "token" : null, domains: c.domains as CardDef["domains"], energy: null, power: [], might: c.might, text: c.text, image: null, tags: c.tags });
+    }
+    const seed = Number(params.get("seed"));
+    const [a, b] = (params.get("decks") ?? "").split(",");
+    if (seed && a && b) { const rules: Setup = { seed, decks: [a, b], first: null }; begin(rb.newGame(rules) as unknown as EGame, 0, rules); } else menu();
+  }).catch(fail);
+}
