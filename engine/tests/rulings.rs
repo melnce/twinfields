@@ -1,32 +1,8 @@
 //! Situations answered in the official rulings FAQ. Test names carry the number of the ruling.
 use riftbound_engine::{g::*, lab::*};
 
-/// Plays on until the turn player is free to act: passes, takes the listed picks when offered, and says `yes` or declines the rest.
-fn run(t: &mut Lab, picks: &[O], yes: bool) {
-    let mut left = picks.to_vec();
-    for _ in 0..200 {
-        if std::env::var("SHOW").is_ok() { eprintln!("Z {:?} {:?} {:?} {:?}", t.who(), t.kind(), t.game().dec().map(|d| d.prompt), t.options().iter().take(8).map(|x| x.1.clone()).collect::<Vec<_>>()) }
-        match t.kind() { Some(Dk::Main) | None => return, Some(Dk::Priority | Dk::Focus) => { t.act("Pass"); continue } _ => {} }
-        let v = t.options();
-        if let Some(k) = left.iter().position(|&o| v.iter().any(|x| x.2 == Opt::Pick(o))) { let o = left.remove(k); t.pick(o); continue }
-        let want: &[&str] = if yes { &["Yes", "Done", "No"] } else { &["No", "Done", "Yes"] };
-        let l = want.iter().find(|w| v.iter().any(|x| x.1 == **w)).map_or(v[0].1.clone(), |w| w.to_string()); t.act(&l);
-    }
-    panic!("no end: {:?}", t.options());
-}
-/// The same, but stops when a player gets to respond.
-fn until(t: &mut Lab, picks: &[O], yes: bool) {
-    let mut left = picks.to_vec();
-    while !matches!(t.kind(), Some(Dk::Main | Dk::Priority | Dk::Focus) | None) {
-        let v = t.options();
-        if let Some(k) = left.iter().position(|&o| v.iter().any(|x| x.2 == Opt::Pick(o))) { let o = left.remove(k); t.pick(o); continue }
-        let want: &[&str] = if yes { &["Yes", "Done", "No"] } else { &["No", "Done", "Yes"] };
-        let l = want.iter().find(|w| v.iter().any(|x| x.1 == **w)).map_or(v[0].1.clone(), |w| w.to_string()); t.act(&l);
-    }
-}
-fn cast(t: &mut Lab, n: &str, picks: &[O]) { t.act(&format!("Play {n}")); run(t, picks, true) }
-fn lab() -> Lab { let mut t = Lab::new(); t.rich(0); t.rich(1); for p in 0..2 { for _ in 0..3 { t.g.pl[p].turns = 3 } } t }
-fn dead(t: &Lab, o: O) -> bool { t.at(o).is_none() }
+mod common;
+use common::*;
 
 #[test] fn ogn_021_hidden_unit_goes_to_its_battlefield() {
     let mut t = lab(); t.put(0, "Pit Rookie", B0); let h = t.hidden(0, "Teemo, Scout", 0);
@@ -242,10 +218,6 @@ fn dead(t: &Lab, o: O) -> bool { t.at(o).is_none() }
 #[test] fn rad_016_possessed_ekko() {
     let mut t = lab(); let e = t.put(1, "Ekko, Revolutionary", B0); t.hand(0, "Possession"); t.hand(0, "Pit Rookie"); cast(&mut t, "Possession", &[e]); assert_eq!(t.at(e), Some(BASE0)); let s = t.options().into_iter().find(|o| o.1.starts_with("Ekko, Revolutionary")).unwrap().1; t.act(&s); run(&mut t, &[], true); assert_eq!((t.at(e), t.g().ctrl(e)), (Some(BASE0), 0));
 }
-fn act(t: &mut Lab, s: &str) { let v = t.options(); let l = v.iter().find(|o| o.1.starts_with(s)).unwrap_or_else(|| panic!("no {s}: {:?}", v.iter().map(|x| &x.1).collect::<Vec<_>>())).1.clone(); t.act(&l); }
-/// Passes until this play is possible, then starts it.
-fn when(t: &mut Lab, n: &str) { for _ in 0..30 { if t.can(n) { break } t.act("Pass"); } t.act(n); }
-
 #[test] fn ogn_042_aurora_stops_at_nocturne() {
     for yes in [false, true] {
         let mut t = lab(); t.base(0, "Dazzling Aurora"); let under = t.deck(0, "Battering Ram"); let n = t.deck(0, "Nocturne, Horrifying"); t.deck(0, "Stupefy");

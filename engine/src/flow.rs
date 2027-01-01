@@ -75,14 +75,15 @@ impl G {
 
     // ---- chain ----
     fn priority(&mut self) -> R {
+        if self.passes >= 2 { self.passes = 0; return self.resolve() }
         let p = self.prio;
+        if self.auto & 1 << p != 0 && self.ans.len() == self.cur { self.passes += 1; self.prio = 1 - p; return Ok(()) }
         let acts = self.actions(p, Timing::Priority);
         let mut o = vec![Opt::Pass]; o.extend(acts);
         let src = self.chain.last().unwrap().src;
         let k = self.ask(p, Dk::Priority, "Respond or pass", src, o.clone())?;
         if k == 0 {
             self.passes += 1;
-            if self.passes >= 2 { self.passes = 0; return self.resolve() }
             self.prio = 1 - p; return Ok(());
         }
         self.passes = 0;
@@ -117,6 +118,7 @@ impl G {
             0 => {
                 if !s.combat && self.both_at(s.bf) { self.start_combat(s.bf); self.dirty = true; return Ok(()) }
                 let p = s.focus;
+                if self.auto & 1 << p != 0 && self.ans.len() == self.cur { let sh = self.show.as_mut().unwrap(); sh.passes += 1; if sh.passes >= 2 { sh.step = if s.combat { 1 } else { 9 } } else { sh.focus = 1 - p } return Ok(()) }
                 let acts = self.actions(p, Timing::Focus);
                 let mut o = vec![Opt::Pass]; o.extend(acts);
                 let src = self.bfs[b].o;
@@ -281,6 +283,7 @@ impl G {
                 self.emit(Ev::Main(p)); self.set_phase(Ph::Main); Ok(())
             }
             Ph::Main => {
+                if self.auto & 4 != 0 && self.ans.len() == self.cur { self.ask(p, Dk::Main, "Your turn", NO, vec![Opt::EndTurn])?; }
                 let acts = self.actions(p, Timing::Main);
                 let mut o = vec![Opt::EndTurn]; o.extend(acts);
                 let k = self.ask(p, Dk::Main, "Your turn", NO, o.clone())?;

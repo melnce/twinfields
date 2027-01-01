@@ -1,17 +1,20 @@
 //! Simple bots: random, greedy (one-ply evaluation) and search (sampled look-ahead).
 use crate::{db::*, g::*, game::*};
 
-pub struct Bot { pub kind: u8, pub rng: u64, pub iters: u32 }
+pub struct Bot { pub kind: u8, pub rng: u64, pub iters: u32, pub w: Weights }
 impl Bot {
-    pub fn new(kind: &str, seed: u64) -> Bot { let (k, n) = kind.split_once(':').unwrap_or((kind, "")); Bot { kind: match k { "random" => 0, "greedy" => 1, _ => 2 }, rng: seed.wrapping_mul(0x9E3779B97F4A7C15) | 1, iters: n.parse().unwrap_or(60) } }
+    /// `greedy`, `plan:20`; for experiments also `greedy@8=7.5,2=3` to change weights.
+    pub fn new(kind: &str, seed: u64) -> Bot { let (kind, set) = kind.split_once('@').unwrap_or((kind, "")); let mut w = WEIGHTS; for x in set.split(',') { if let Some((a, b)) = x.split_once('=') { if let (Ok(a), Ok(b)) = (a.parse::<usize>(), b.parse()) { if a < w.len() { w[a] = b } } } } let (k, n) = kind.split_once(':').unwrap_or((kind, "")); Bot { kind: match k { "random" => 0, "greedy" => 1, "plan" => 3, _ => 2 }, rng: seed.wrapping_mul(0x9E3779B97F4A7C15) | 1, iters: n.parse().unwrap_or(20), w } }
     fn rand(&mut self, n: usize) -> usize { let mut x = self.rng; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng = x; ((x.wrapping_mul(0x2545F4914F6CDD1D) >> 33) as usize) % n.max(1) }
     /// An option id for the open decision.
     pub fn pick(&mut self, g: &Game) -> u16 {
         let v = options(g);
         if v.len() == 1 { return v[0] }
+        W.with(|x| x.set(self.w));
         match self.kind {
             0 => v[self.rand(v.len())],
             1 => greedy(g, &v, 0, self.rand(1 << 16)).0,
+            3 => self.plan(g, &v),
             _ => self.search(g, &v),
         }
     }
@@ -34,6 +37,71 @@ impl Bot {
         }
         c[(0..c.len()).max_by(|&a, &b| sum[a].total_cmp(&sum[b])).unwrap()].1
     }
+}
+impl Bot {
+    /// Plans whole turns: a beam of action orders for this turn, and the opponent's likely answer to the best few.
+    fn plan(&mut self, g: &Game, v: &[u16]) -> u16 {
+        let p = g.dec().unwrap().p; let salt = self.rand(1 << 16); let seed = self.rng ^ 0x5bd1;
+        let main = matches!(g.dec().unwrap().kind, Dk::Main);
+        // (value now, first step, state) of every way to stop
+        let mut ends: Vec<(f32, u16, Game)> = vec![];
+        let width = if main { 6 } else { 1 };
+        let root = g.sim(|x| determinize(x, p, seed));
+        let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root)];
+        for depth in 0..if main { 7 } else { 1 } {
+            let mut next: Vec<(f32, u16, Game)> = vec![];
+            for (_, first, s) in &beam {
+                let o = if depth == 0 { v.to_vec() } else { options(s) };
+                for &i in &o {
+                    let Some(x) = s.g.dec.as_ref().and_then(|d| d.opts.get(i as usize)).copied() else { continue };
+                    let f = if depth == 0 { i } else { *first };
+                    if matches!(x, Opt::EndTurn) { ends.push((eval(&s.g, p), f, s.sim(|_| {}))); continue }
+                    let Some(n) = settle(s, i, p, salt) else { continue };
+                    let e = eval(&n.g, p);
+                    if n.over() || !main || n.g.active != p { ends.push((e, f, n)) } else { next.push((e, f, n)) }
+                }
+            }
+            next.sort_by(|a, b| b.0.total_cmp(&a.0));
+            // different orders often reach the same position
+            let mut seen: Vec<(u32, usize, usize)> = vec![]; next.retain(|n| { let k = (n.0.to_bits(), n.2.g.pl[p].hand.len(), n.2.g.board.len()); let new = !seen.contains(&k); seen.push(k); new });
+            next.truncate(width); if next.is_empty() { break } beam = next.into_iter().map(|(e, f, s)| (e, f, s.sim(|x| x.auto = 3))).collect();
+        }
+        if ends.is_empty() { return greedy(g, v, 0, salt).0 }
+        ends.sort_by(|a, b| b.0.total_cmp(&a.0));
+        if ends[0].0 > 5e3 { return ends[0].1 }
+        let keep = (self.iters as usize / 10).max(2); ends.truncate(keep);
+        if ends.iter().all(|e| e.1 == ends[0].1) { return ends[0].1 }
+        let n = (self.iters as usize / ends.len()).max(1); let mut best = (f32::MIN, v[0]);
+        let seeds: Vec<u64> = (0..n).map(|_| self.rand(1 << 30) as u64).collect();
+        for (e, f, s) in &ends {
+            let mut sum = 0.0; for &sd in &seeds { sum += after(s, p, sd) }
+            let x = sum / n as f32 + e * 0.15; if x > best.0 { best = (x, *f) }
+        }
+        best.1
+    }
+}
+/// Takes an option and answers everything that follows until the turn player is free to act.
+fn settle(g: &Game, id: u16, p: P, salt: usize) -> Option<Game> {
+    let mut s = g.sim(|_| {}); s.auto(7); if s.apply(id).is_err() { return None }
+    let mut guard = 0;
+    while !s.over() && !resting(&s.g) && guard < 80 {
+        guard += 1; let v = options(&s); let d = s.dec().unwrap();
+        let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) && d.p != p { v[0] } else { greedy(&s, &v, 1, salt).0 };
+        if s.apply(a).is_err() { return None }
+    }
+    Some(s)
+}
+/// The position once the opponent has had a simple turn with cards it could hold, at the start of our next main phase.
+fn after(g: &Game, p: P, seed: u64) -> f32 {
+    let mut s = g.sim(|x| { determinize(x, p, seed); x.auto = 3 }); let mut guard = 0; let mut theirs = s.g.active != p;
+    while !s.over() && guard < 120 {
+        guard += 1; let d = s.dec().unwrap(); if s.g.active != p { theirs = true }
+        if theirs && s.g.active == p && matches!(d.kind, Dk::Main) { break }
+        let v = options(&s);
+        let a = if s.g.active == p && matches!(d.kind, Dk::Main) { let e = d.opts.iter().position(|o| *o == Opt::EndTurn).unwrap() as u16; if v.contains(&e) { e } else { v[0] } } else if v.len() == 1 { v[0] } else { greedy(&s, &v, 1, seed as usize & 0xffff).0 };
+        if s.apply(a).is_err() { break }
+    }
+    eval(&s.g, p)
 }
 /// Legal options without the ones only a human would want.
 fn options(g: &Game) -> Vec<u16> {
@@ -59,7 +127,7 @@ fn resting(g: &G) -> bool { g.chain.is_empty() && g.show.is_none() && matches!(g
 fn try_option(g: &Game, id: u16, p: P, depth: u8, salt: usize) -> f32 {
     let d = g.dec().unwrap(); let o = d.opts[id as usize];
     if matches!(o, Opt::EndTurn) { return eval(&g.g, p) + 0.05 }
-    let mut s = g.sim(|_| {}); if s.apply(id).is_err() { return -1e9 }
+    let mut s = g.sim(|_| {}); s.auto(7); if s.apply(id).is_err() { return -1e9 }
     let mut guard = 0;
     while !s.over() && !resting(&s.g) && guard < 60 {
         guard += 1; let v = options(&s); let d = s.dec().unwrap();
@@ -83,30 +151,36 @@ fn greedy(g: &Game, v: &[u16], depth: u8, salt: usize) -> (u16, f32) {
 }
 /// Might without boosts that end this turn.
 fn lasting(g: &G, o: O) -> i16 { let ep = g.o(o).ep; let t: i16 = g.mods.iter().filter(|m| m.o == o && m.ep == ep && m.d == Dur::Turn).map(|m| if let M::Might(n) = m.m { n } else { 0 }).sum(); (g.might_raw(o) - t).max(0) }
-/// How good the state looks for `p`. About one point of value per point of Might on the board.
-pub fn eval(g: &G, p: P) -> f32 {
+/// What a position is worth, in units of about one Might on the board. The order matches `eval`.
+pub type Weights = [f32; 24];
+pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 0.0];
+thread_local! { static W: std::cell::Cell<Weights> = const { std::cell::Cell::new(WEIGHTS) } }
+/// How good the state looks for `p`.
+pub fn eval(g: &G, p: P) -> f32 { g.frozen(|g| eval1(g, p)) }
+fn eval1(g: &G, p: P) -> f32 {
     if let Some(w) = g.winner { return if w == p { 1e4 } else { -1e4 } }
-    let mut r = 0.0;
+    let w = W.with(|x| x.get()); let mut r = 0.0;
     for q in 0..2 {
         let x = &g.pl[q]; let mut v = 0.0; let goal = g.victory();
-        for k in 0..x.score { v += 7.0 + 9.0 * (k as f32 / goal as f32) }
-        v += (x.hand.len().min(8) as f32) * 2.2 + x.champ.is_some() as i32 as f32 * 2.0 + x.runes.len() as f32 * 1.3 + x.xp.min(10) as f32 * 0.3;
+        for k in 0..x.score { v += w[0] + w[1] * (k as f32 / goal as f32) }
+        v += (x.hand.len().min(8) as f32) * w[2] + x.champ.is_some() as i32 as f32 * w[3] + x.runes.len() as f32 * w[4] + x.xp.min(10) as f32 * w[5];
         for o in g.my_units(q) {
             let m = lasting(g, o) as f32; let b = g.o(o);
-            v += 1.2 + m * 1.05 + if g.c(o).s.abs.is_empty() { 0.0 } else { 0.5 } - if b.exhausted && g.active != q { 0.5 } else { 0.0 } - if b.stunned { m * 0.3 } else { 0.0 } + (g.kw(o, Kw::Tank) + g.kw(o, Kw::Deflect) + g.kw(o, Kw::Ganking)) as f32 * 0.3;
-            if g.kw(o, Kw::Temporary) > 0 { v -= 1.0 + m * 0.6 }
+            v += w[6] + m * w[7] + if g.c(o).s.abs.is_empty() { 0.0 } else { 0.5 } - if b.exhausted && g.active != q { w[15] } else { 0.0 } - if b.stunned { m * w[16] } else { 0.0 } + (g.kw(o, Kw::Tank) + g.kw(o, Kw::Deflect) + g.kw(o, Kw::Ganking)) as f32 * w[19];
+            if b.exhausted && g.active == q { v -= m * w[21] }
+            if g.kw(o, Kw::Temporary) > 0 { v -= w[17] + m * w[18] }
         }
-        for o in g.gears() { if g.ctrl(o) == q { v += if g.o(o).host != NO { 1.0 } else { 0.8 + g.c(o).cost.e as f32 * 0.5 } } }
+        for o in g.gears() { if g.ctrl(o) == q { v += if g.o(o).host != NO { w[20] } else { w[12] + g.c(o).cost.e as f32 * w[13] } } }
         for b in &g.bfs {
             let l = g.loc(b.o);
             if b.ctrl as P == q {
                 let mine: i16 = g.my_at(q, l).map(|o| lasting(g, o) + g.kw(o, Kw::Shield)).sum();
                 // who could come and take it before it scores again
                 let threat: i16 = g.my_units(1 - q).filter(|&o| g.loc(o) != l && (matches!(g.loc(o), Loc::Base(_)) || g.kw(o, Kw::Ganking) > 0) && (!g.o(o).exhausted || g.active == q)).map(|o| lasting(g, o) + g.kw(o, Kw::Assault)).sum();
-                let urgency = 1.0 + x.score as f32 * 0.12;
-                v += urgency * if mine as f32 >= threat as f32 * 1.0 { 8.5 } else { 3.0 + 4.0 * mine as f32 / threat.max(1) as f32 };
+                let urgency = 1.0 + x.score as f32 * w[11];
+                v += urgency * if mine as f32 >= threat as f32 * 1.0 { w[8] + w[22] * (mine - threat).min(6) as f32 } else { w[9] + w[10] * mine as f32 / threat.max(1) as f32 };
             }
-            v += b.face.iter().filter(|&&o| g.ctrl(o) == q).count() as f32 * 2.6;
+            v += b.face.iter().filter(|&&o| g.ctrl(o) == q).count() as f32 * w[14];
         }
         r += if q == p { v } else { -v };
     }

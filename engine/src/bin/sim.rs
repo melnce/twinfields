@@ -66,6 +66,27 @@ fn fuzz(n: u64, seed: u64, pre: &str) {
     let never: Vec<&str> = (0..db().cards.len()).filter(|&c| { let k = &db().cards[c]; k.supported && !k.token && k.ty != Ty::Rune && k.ty != Ty::Battlefield && (only.is_empty() || only.contains(&(c as u16))) && !k.rest.is_empty() && res.iter().all(|r| r.3[c] == 0) }).map(|c| db().cards[c].name.as_str()).collect();
     println!("never used: {}", never.join(", "));
 }
+/// `sim arena <pairs> <bot> <bot> [seed]`: every deal is played twice with the seats swapped, on all threads.
+fn arena(n: u64, a: &str, b: &str, seed: u64) {
+    let ok: Vec<&Deck> = db().decks.iter().filter(|d| full(d).is_empty()).collect(); let t = Instant::now(); let next = std::sync::atomic::AtomicU64::new(0);
+    let th = std::thread::available_parallelism().map_or(2, |x| x.get());
+    let r: Vec<(f64, f64, [f64; 2], [u64; 2], u64, f64)> = std::thread::scope(|sc| { let hs: Vec<_> = (0..th).map(|_| sc.spawn(|| {
+        let (mut w, mut w2, mut think, mut moves, mut turns, mut worst) = (0.0, 0.0, [0f64; 2], [0u64; 2], 0, 0f64);
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed); if i >= n { break } let s = seed + i; let mut won = 0.0;
+            let d = [ok[(s * 7 + 3) as usize % ok.len()], ok[(s / ok.len() as u64 + s * 11) as usize % ok.len()]];
+            for sw in 0..2usize {
+                let mut g = Game::new(d, s, None).unwrap(); let mut bots = [bot::Bot::new(a, s * 2 + sw as u64), bot::Bot::new(b, s * 2 + 7 + sw as u64)];
+                while !g.over() { let k = g.dec().unwrap().p ^ sw; let t = Instant::now(); let id = bots[k].pick(&g); let e = t.elapsed().as_secs_f64(); think[k] += e; moves[k] += 1; if k == 0 { worst = worst.max(e) } g.apply(id).unwrap(); g.out.clear(); }
+                if g.g.winner.unwrap() ^ sw == 0 { won += 1.0 } turns += g.g.turn as u64;
+            }
+            w += won; w2 += won * won;
+        }
+        (w, w2, think, moves, turns, worst) })).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
+    let f = |k: &dyn Fn(&(f64, f64, [f64; 2], [u64; 2], u64, f64)) -> f64| r.iter().map(k).sum::<f64>(); let (w, w2, m) = (f(&|x| x.0), f(&|x| x.1), n as f64);
+    let se = ((w2 / m - (w / m).powi(2)).max(0.0) / m).sqrt() / 2.0;
+    println!("{a} beat {b} {:.1}% ± {:.1} ({} games, {:.1} turns, {:.0}s); {:.1} ms and {:.1} ms per decision, slowest {:.0} ms", w / m * 50.0, se * 100.0, n * 2, f(&|x| x.4 as f64) / m / 2.0, t.elapsed().as_secs_f64(), 1e3 * f(&|x| x.2[0]) / f(&|x| x.3[0] as f64), 1e3 * f(&|x| x.2[1]) / f(&|x| x.3[1] as f64), 1e3 * r.iter().map(|x| x.5).fold(0.0, f64::max));
+}
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let arg = |k: usize, d: &str| a.get(k).cloned().unwrap_or(d.into());
@@ -76,6 +97,7 @@ fn main() {
         return;
     }
     if arg(0, "") == "fuzz" { return fuzz(arg(1, "300").parse().unwrap(), arg(2, "1").parse().unwrap(), &arg(3, "")) }
+    if arg(0, "") == "arena" { return arena(arg(1, "50").parse().unwrap(), &arg(2, "plan"), &arg(3, "greedy"), arg(4, "1").parse().unwrap()) }
     let ok: Vec<&Deck> = db().decks.iter().filter(|d| full(d).is_empty()).collect();
     let deck = |n: &str| db().decks.iter().find(|d| d.id == n);
     if arg(0, "") == "show" {

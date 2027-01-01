@@ -23,7 +23,7 @@ pub fn call(q: &Value) -> Result<Value, String> {
             return GAMES.with(|v| { let mut v = v.borrow_mut(); let k = v.iter().position(|x| x.is_none()).unwrap_or_else(|| { v.push(None); v.len() - 1 }); v[k] = Some((g, bot::Bot::new("greedy", seed + 1))); Ok(json!(k)) });
         }
         "free" => { GAMES.with(|v| if let Some(x) = v.borrow_mut().get_mut(h) { *x = None }); return Ok(Value::Null) }
-        "clone" => return GAMES.with(|v| { let mut v = v.borrow_mut(); let (g, r) = v.get(h).and_then(|x| x.as_ref()).ok_or("no such game")?; let n = Some((g.clone(), bot::Bot { kind: r.kind, rng: r.rng, iters: r.iters })); let k = v.iter().position(|x| x.is_none()).unwrap_or_else(|| { v.push(None); v.len() - 1 }); v[k] = n; Ok(json!(k)) }),
+        "clone" => return GAMES.with(|v| { let mut v = v.borrow_mut(); let (g, r) = v.get(h).and_then(|x| x.as_ref()).ok_or("no such game")?; let n = Some((g.clone(), bot::Bot { kind: r.kind, rng: r.rng, iters: r.iters, w: r.w })); let k = v.iter().position(|x| x.is_none()).unwrap_or_else(|| { v.push(None); v.len() - 1 }); v[k] = n; Ok(json!(k)) }),
         _ => {}
     }
     GAMES.with(|v| {
