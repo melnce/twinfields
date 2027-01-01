@@ -465,6 +465,12 @@ fn mystic_reversal_new_choices() {
     pass_turn(&mut t, &[], false); assert_eq!(t.m(u), 5);
 }
 
+#[test] fn falling_comet() {
+    let mut t = lab(); let u = t.put(1, "Kadregrin the Infernal", B0); let b = t.base(1, R); t.hand(0, "Falling Comet");
+    t.act("Play Falling Comet"); assert!(!t.options().iter().any(|o| o.2 == Opt::Pick(b)));
+    run(&mut t, &[u], true); assert_eq!(t.g().o(u).damage, 6);
+}
+
 #[test] fn eager_apprentice() {
     let mut t = lab(); t.put(0, "Eager Apprentice", B0); let g = t.base(1, "Pack of Wonders"); t.hand(0, "Salvage");
     let n = free(&t, 0); cast(&mut t, "Salvage", &[g]); assert_eq!(n - free(&t, 0), 1);
