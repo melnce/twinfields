@@ -176,7 +176,7 @@ pub fn add(m: &mut Map) {
         "Soraka, Wanderer" => s().me(|_, _, c| c.kw[Kw::Backline as usize] = 1).save(|g, me, _, o| {
             if o == me || !g.is_unit(o) || !g.friends(o, me) || g.loc(o) != g.loc(me) || g.might(o) >= g.might(me) || g.dying_now(me) { return Ok(false) } g.save(o); Ok(true) }),
         "Trove Golem" => s().a(on(play_me()).run(golds(4))),
-        "Xin Zhao, Vigilant" => s().i_ready(|g, _, i| g.n_at(i.p, Loc::Base(i.p as u8)) >= 2),
+        "Xin Zhao, Vigilant" => s().i_ready(|g, o, i| g.my_at(i.p, Loc::Base(i.p as u8)).filter(|&x| x != o).count() >= 2),
         "Blade of the Ruined King" => s().a(equips().cost(0, &[ORDER]).x(X::KillUnit)),
         "Corina Veraza" => s().a(on(moved_bf()).run(|g, i| { if let Some(o) = g.me(i) { let l = g.loc(o); for _ in 0..3 { g.token(i.p, db().tok.recruit, l, false)?; } } Ok(()) })),
         "Fiora, Worthy" => s().a(on(ev(E_MIGHTY, |g, c, e| match *e { Ev::Mighty(o) if g.ctrl(o) == c.p => Info::at(g, o), _ => None })).ok(|g, i| g.alive(&i.info).map_or(false, |o| g.o(o).exhausted)).may().cost(0, &[ORDER]).text("Pay 1 Order to ready that unit?").run(ready_info)),
