@@ -85,3 +85,29 @@ test("picks decks, plays a whole game against the bot, and can undo", async ({ p
   await expect(page.locator("#overlay.end")).toBeVisible();
   expect(undone).toBe(true);
 });
+test("battlefield pictures stay upright and inside the painting", async ({ page }) => {
+  await page.route(/^https:/, (r) => r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="744" height="1039"/>` }));
+  const files: string[] = [];
+  // Azir brings a battlefield stored lying on its side; the mock table has one stored upright.
+  for (const url of ["/?seed=7&decks=azir-vegas-top4,fiora-vegas-top8", "/?scene=main"]) {
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      await page.goto(url);
+      await expect(page.locator(".scene image")).toHaveCount(2);
+      const seen = await page.locator(".scene").evaluateAll((els) => els.map((el) => {
+        const box = el.getBoundingClientRect(); const svg = el.querySelector("svg")!; const img = el.querySelector("image")!;
+        const m = svg.getScreenCTM()!.inverse(); const at = (x: number, y: number) => new DOMPoint(x, y).matrixTransform(m);
+        const a = at(box.left, box.top); const b = at(box.right, box.bottom); const r = img.getBBox();
+        return { left: a.x, top: a.y, right: b.x, bottom: b.y, tall: r.height > r.width, turned: img.hasAttribute("transform"), file: img.getAttribute("href")! };
+      }));
+      for (const s of seen) {
+        files.push(s.file);
+        expect(s.left).toBeGreaterThanOrEqual(46); expect(s.right).toBeLessThanOrEqual(993);
+        expect(s.top).toBeGreaterThanOrEqual(152); expect(s.bottom).toBeLessThanOrEqual(492);
+        expect(s.turned).toBe(s.file.includes("-744x1039"));
+        expect(s.tall).toBe(s.turned);
+      }
+    }
+  }
+  expect(files.some((u) => u.includes("-744x1039"))).toBe(true);
+});
