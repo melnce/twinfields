@@ -293,11 +293,19 @@ impl G {
     pub fn holds(&self, bf: O, p: P) -> bool { matches!(self.loc(bf), Loc::Bf(b) if self.bfs[b as usize].ctrl as P == p) }
     fn any_recycle_unit(&self, _p: P) -> bool { false }
     /// The player could pay for this card if an effect let them play it this way.
+    /// Quick yes: ready runes give the energy, and one rune each matches the power.
+    fn runes_pay(&self, p: P, c: &Cost) -> bool {
+        let (mut ready, mut n) = (0, [0u8; 8]);
+        for &o in &self.pl[p].runes { ready += !self.o(o).exhausted as i16; n[(self.c(o).dom.trailing_zeros() as usize).min(7)] += 1 }
+        if c.e > ready { return false }
+        for wide in [false, true] { for &m in c.pips() { if (m.count_ones() > 1) == wide { let Some(k) = (0..7).filter(|k| m & 1 << k != 0 && n[*k] > 0).max_by_key(|&k| n[k]) else { return false }; n[k] -= 1 } } }
+        true
+    }
     pub fn affords(&self, p: P, o: O, alt: Alt) -> bool {
         let c = self.o(o).card; let mut i = Item::new(if card(c).ty == Ty::Spell { IK::Spell } else { IK::Perm }, p, o, c); i.alt = alt; i.from = self.o(o).zone;
         self.can_pay(p, &self.total(&i), self.purpose(&i))
     }
-    pub fn can_pay(&self, p: P, c: &Cost, f: For) -> bool { self.plan(p, c, f, &[]).is_some() }
+    pub fn can_pay(&self, p: P, c: &Cost, f: For) -> bool { self.runes_pay(p, c) || self.plan(p, c, f, &[]).is_some() }
     pub fn pay(&mut self, p: P, c: &Cost, f: For, spare: &[O]) -> R {
         let pl = self.plan(p, c, f, spare).ok_or(Stop::Illegal)?;
         for &(i, e, w) in &pl.pool { let q = &mut self.pl[p].pool[i]; q.e -= e; if w { q.m = 0 } }
@@ -496,7 +504,8 @@ impl G {
         } }
         for (v, hand) in [(&self.pl[p].trash, false), (&self.pl[p].hand, true)] { for &o in v { for (ix, a) in self.c(o).s.abs.iter().enumerate() { if a.act.map_or(false, |x| x >= lvl) && (if hand { a.hand } else { a.trash }) { out.push(Opt::Act(o, o, ix as u8)) } } } }
     }
-    pub fn actions(&self, p: P, tm: Timing) -> Vec<Opt> {
+    pub fn actions(&self, p: P, tm: Timing) -> Vec<Opt> { self.frozen(|g| g.actions1(p, tm)) }
+    fn actions1(&self, p: P, tm: Timing) -> Vec<Opt> {
         let mut v: Vec<Opt> = vec![]; let me = &self.pl[p];
         let lvl = match tm { Timing::Main => 0, Timing::Focus => 1, Timing::Priority => 2 };
         for &o in me.hand.iter().chain(me.champ.iter()) { v.push(Opt::Play(o)) }

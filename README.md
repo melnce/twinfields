@@ -13,6 +13,8 @@ Practice table for a two-player card game about holding two battlefields: a rule
 
 Run it: `bash tools/build_engine.sh`, then in `app/`: `npm ci && npm run engine && npm run dev`. Needs Rust with the `wasm32-unknown-unknown` target, and Node.
 
-Test it: `cargo test --release` in `engine/`, and `npm test` in `app/`.
+Test it: `cargo test --release` in `engine/` (`--profile quick` rebuilds faster), and `npm test` in `app/`.
+
+`python3 tools/untested.py [id prefix]` lists the scripted cards no test names yet.
 
 Twinfields was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.

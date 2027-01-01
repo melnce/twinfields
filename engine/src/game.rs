@@ -20,6 +20,8 @@ impl Game {
         let mut g = cp.clone(); g.ans = self.g.ans.clone(); g.ban = self.ban.clone();
         let mut s = Game { cp, g, ban: self.ban.clone(), seen: 0, log: vec![], out: vec![], stuck: 0 }; s.run(); s
     }
+    /// From here on these players (bit per player) pass whenever they could respond.
+    pub fn auto(&mut self, v: u8) { self.cp.auto = v; self.g.auto = v }
     pub fn dec(&self) -> Option<&Dec> { self.g.dec.as_ref() }
     pub fn over(&self) -> bool { self.g.winner.is_some() }
     pub fn apply(&mut self, id: u16) -> Result<(), String> {
