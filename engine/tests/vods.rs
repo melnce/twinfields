@@ -1,5 +1,5 @@
 //! Positions watched on video. v01 to v09: Las Vegas final day, 2026-12-13, https://www.twitch.tv/videos/2957833158 (time in each comment). Later ones name their video above them.
-use riftbound_engine::{g::*, lab::*};
+use riftbound_engine::{bot::name, g::*, lab::*};
 
 // 3:42:00 to 3:43:40, game 1: 13 v 14, Switcheroo makes it 19 v 8, Vi stuns Illaoi and makes it 8 v 13.
 #[test] fn v01_switcheroo_then_vi() {
@@ -147,4 +147,60 @@ use riftbound_engine::{g::*, lab::*};
     assert!(!t.options().iter().any(|o| o.2 == Opt::Pick(u)), "the other soldier has not moved");
     for _ in 0..30 { if t.kind() == Some(Dk::Main) || t.at(s).is_none() { break } let o = t.options(); let id = o.iter().find(|x| x.2 == Opt::At(B0) || x.2 == Opt::Pick(s)).unwrap_or(&o[0]).0; t.game().apply(id).unwrap(); }
     assert_eq!((t.at(s), t.at(h), t.at(u)), (None, Some(B0), Some(BASE1)));
+}
+// ---- Las Vegas day 2, Vex v Irelia, 2026-12-12, https://www.twitch.tv/videos/2956820035 ----
+// 7:25:04 to 7:25:40, game 1, judge's answer at the table: Reckless Innovator's choice is made as she becomes exhausted. Sending her back to hand in response changes nothing, the card is still drawn.
+#[test] fn v19_innovator_chooses_on_trigger() {
+    let mut t = Lab::new(); t.runes(0, "Chaos", 3); t.runes(1, "Chaos", 3); let v = t.base(0, "Reckless Innovator"); t.put(1, "Recruit", B0); t.hand(1, "Gust"); let n = t.hand_n(0);
+    t.mv(v, B0); if t.can("Done") { t.act("Done"); } assert!(t.can("Pay 1 Chaos to draw 1"), "{:?}", t.options()); assert_eq!(t.who(), Some(0)); t.act("Pay 1 Chaos to draw 1");
+    for _ in 0..10 { if t.can("Play Gust") { break } t.act("Pass"); } t.act("Play Gust"); if t.options().iter().any(|o| o.2 == Opt::Pick(v)) { t.pick(v); }
+    for _ in 0..20 { if t.kind() == Some(Dk::Main) { break } if t.can("Yes") { t.act("Yes"); } else if t.can("Pass") { t.act("Pass"); } else { let id = t.options()[0].0; t.game().apply(id).unwrap(); } }
+    assert_eq!(t.at(v), None); assert_eq!(t.hand_n(0), n + 2, "Innovator herself and the drawn card");
+}
+// 7:36:05 to 7:36:35, game 2: Hunker Down chooses Irelia and readies her, +1 for each.
+#[test] fn v20_hunker_down_irelia() {
+    let mut t = Lab::new(); t.rich(0); let i = t.base(0, "Irelia, Fervent"); t.hand(0, "Hunker Down"); t.g.om(i).exhausted = true; assert_eq!(t.m(i), 4);
+    t.act("Play Hunker Down"); if t.options().iter().any(|o| o.2 == Opt::Pick(i)) { t.pick(i); } t.settle(); assert_eq!(t.m(i), 6); assert!(!t.g().o(i).exhausted);
+}
+// 7:43:46 to 7:45:55, game 2: Orianna with no gear beside her deals no combat damage, but she still has to be killed before the battlefield is conquered.
+#[test] fn v21_orianna_without_gear() {
+    for (foe, won) in [("Irelia, Fervent", false), ("The Empyrean", true)] {
+        let mut t = Lab::new(); let o = t.put(1, "Orianna, Exquisite", B0); let a = t.base(0, foe); t.mv(a, B0); if t.can("Done") { t.act("Done"); } t.settle();
+        assert_eq!((t.at(o).is_none(), t.score(0)), (won, won as i16), "{foe}"); assert!(t.at(a).is_some(), "{foe} took no damage");
+    }
+}
+// 7:54:20 to 7:54:45, game 2: Twilight Shroud on Innovator, Star-Crossed in response sends her to hand first. Once it has resolved, enemy Switcheroo can't choose her.
+#[test] fn v22_twilight_shroud() {
+    for respond in [true, false] {
+        let mut t = Lab::new(); t.rich(0); t.rich(1); let v = t.base(0, "Reckless Innovator"); let e = t.put(1, "Evelynn, Entrancing", B0); t.hand(0, "Twilight Shroud"); t.hand(1, "Star-Crossed"); t.hand(1, "Gust");
+        t.act("Play Twilight Shroud"); if t.options().iter().any(|o| o.2 == Opt::Pick(v)) { t.pick(v); }
+        for _ in 0..10 { if t.can("Play Star-Crossed") || t.kind() == Some(Dk::Main) { break } t.act("Pass"); }
+        if respond { t.act("Play Star-Crossed"); for _ in 0..30 { if t.kind() == Some(Dk::Main) { break } let o = t.options(); let id = o.iter().find(|x| x.2 == Opt::Pick(e) || x.2 == Opt::Pick(v)).unwrap_or(&o[0]).0; t.game().apply(id).unwrap(); } assert_eq!((t.at(v), t.at(e)), (None, None)); }
+        else { t.pass(); assert_eq!(t.m(v), 4); t.mv(v, B0); if t.can("Done") { t.act("Done"); } for _ in 0..10 { if t.who() == Some(1) { break } if t.can("Pass") { t.act("Pass"); } else { let id = t.options()[0].0; t.game().apply(id).unwrap(); } } assert!(!t.can("Play Star-Crossed"), "{:?}", t.options()); }
+    }
+}
+// ---- Las Vegas day 1, Rek'Sai v Draven, 2026-12-11, https://www.twitch.tv/videos/2955798637 ----
+// 3:14:40, game 1, and 3:52:40, game 3: Draven, Showboat is 3 plus his points.
+#[test] fn v23_draven_grows_with_points() {
+    let mut t = Lab::new(); t.g.pl[1].score = 7; let d = t.put(1, "Draven, Showboat", B0); assert_eq!(t.m(d), 10);
+}
+// 3:46:40 to 3:47:00, game 3: Rek'Sai's legend reveals Undertitan, which adds 2 energy towards its own cost.
+#[test] fn v24_undertitan_revealed() {
+    let mut t = Lab::new(); t.legend(0, "Rek'Sai, Void Burrower"); t.runes(0, "Order", 5); let a = t.base(0, "Hunting Dog"); t.g.pl[0].deck.clear(); for _ in 0..4 { t.deck(0, "Undertitan"); }
+    t.mv(a, B0); if t.can("Done") { t.act("Done"); } let mut seen = false;
+    for _ in 0..40 { if t.kind() == Some(Dk::Main) { break } let o = t.options(); if o.iter().any(|x| x.1.contains("Undertitan")) { seen = true } let id = o.iter().find(|x| x.1.contains("Undertitan") || x.1 == "Yes").unwrap_or(&o[0]).0; t.game().apply(id).unwrap(); }
+    assert!(seen); let u = t.g().board.iter().copied().find(|&o| name(t.g(), o) == "Undertitan"); assert!(u.is_some(), "4 energy from runes and 2 from the reveal pay for 6"); assert_eq!(t.m(a), 5);
+}
+// ---- Las Vegas day 1, Lillia v Fiora, same video as Rek'Sai v Draven ----
+// 9:07:00 to 9:07:40: Lillia moves out of the base and leaves a Sprite there.
+#[test] fn v25_lillia_leaves_a_sprite() {
+    let mut t = Lab::new(); let l = t.base(0, "Lillia, Fae Fawn"); t.mv(l, B0); if t.can("Done") { t.act("Done"); } t.settle();
+    assert_eq!(t.at(l), Some(B0)); let s: Vec<O> = t.g().my_at(0, BASE0).collect(); assert_eq!(s.len(), 1); assert_eq!((name(t.g(), s[0]).as_str(), t.m(s[0])), ("Sprite", 3));
+}
+// Vex v Irelia, 7:13:00 to 7:13:25, game 1 (day 2 video): Steel Paws with two Boots of Swiftness, then a Tornado Warrior empowers it for the turn: 11 v 4.
+#[test] fn v26_steel_paws_boots_and_warrior() {
+    let mut t = Lab::new(); t.g.turn = 9; t.runes(0, "Chaos", 4); let p = t.put(0, "Steel Paws", B0); for _ in 0..2 { let b = t.put(0, "Boots of Swiftness", B0); t.g.attach(b, p); } assert_eq!(t.m(p), 4);
+    t.hidden(0, "Tornado Warrior", 0); let l = t.options().into_iter().find(|o| o.1.contains("Tornado Warrior")).unwrap().1; t.act(&l);
+    for _ in 0..30 { if t.kind() == Some(Dk::Main) { break } let o = t.options(); let id = o.iter().find(|x| x.2 == Opt::Pick(p) || x.1 == "Yes").unwrap_or(&o[0]).0; t.game().apply(id).unwrap(); }
+    assert_eq!(t.m(p), 11); t.end(); assert_eq!(t.m(p), 4);
 }

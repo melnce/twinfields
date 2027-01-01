@@ -557,7 +557,6 @@ fn bare(pips: &[(&str, usize)]) -> Lab {
     act(&mut t, "Teemo, Swift Scout"); run(&mut t, &[u], true); assert_eq!(zone(&t, u), Zone::Hand);
 }
 
-#[ignore = "engine: CHEAP_HIDE makes hide free instead of [1] energy"]
 #[test] fn teemo_swift_scout_hide() {
     let mut t = Lab::new(); t.legend(0, "Teemo, Swift Scout"); t.put(0, "Recruit", B0); t.hand(0, "Fight or Flight"); t.runes(0, "Fury", 1);
     let n = free(&t, 0); act(&mut t, "Hide Fight or Flight"); run(&mut t, &[], true); assert_eq!(n - free(&t, 0), 1);

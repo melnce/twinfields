@@ -135,7 +135,7 @@ pub fn add(m: &mut Map) {
         "Mournful Spirit" => s().a(on(die()).may().t(perm().here()).text("Kill a unit or gear there?").run(kills())),
         "Rousing Display" => sp(vec![], |g, i| { let n = if i.show != NO { 4 } else { 2 }; tokens_base(|t| t.recruit, n)(g, i) }).show(|g, _, o| g.c(o).cost.e >= 7),
         "Steadfast Outrider" => s().me(|g, m, c| if g.at_bf(m) && g.board.iter().filter(|&&x| x != m && g.friends(x, m) && g.loc(x) == g.loc(m)).count() >= 2 { c.might += 2 }),
-        "Battlefield Armorer" => s().a(on(ev(E_DIE, |g, c, e| match *e { Ev::Die { o, .. } if g.is_gear(o) && g.ctrl(o) == c.p && !g.o(o).token => Info::dead(g, o), _ => None })).ok(|g, i| g.o(i.info.o).zone == Zone::Trash).may().cost(1, &[]).text("Pay 1 to return that gear to hand?").run(|g, i| { if g.o(i.info.o).zone == Zone::Trash { g.to_hand(i.info.o) } Ok(()) })),
+        "Battlefield Armorer" => s().a(on(ev(E_DIE, |g, c, e| match *e { Ev::Die { o, .. } if g.is_gear(o) && g.ctrl(o) == c.p && g.at_bf(o) && !g.o(o).token => Info::dead(g, o), _ => None })).ok(|g, i| g.o(i.info.o).zone == Zone::Trash && g.o(i.info.o).ep == i.info.ep).may().cost(1, &[]).text("Pay 1 to return that gear to hand?").run(|g, i| { if g.o(i.info.o).zone == Zone::Trash && g.o(i.info.o).ep == i.info.ep { g.to_hand(i.info.o) } Ok(()) })),
         "Demacian Illuminators" => s().a(on(ev(E_DIES, |_, c, e| match *e { Ev::Dies(p) if p == c.p => Some(Info::default()), _ => None })).t(fu()).run(buffs())),
         "Heimerdinger, Academy Instructor" => s(),
         "Jarvan IV, Royal Heir" => s().a(on(attack()).may().t(fu().f(|g, i, o| g.can_move(o, g.here(i), i.p))).text("Move a unit you control here?").run(|g, i| { let l = g.here(i); for o in i.us() { g.go(o, l, i.p)?; } Ok(()) })),

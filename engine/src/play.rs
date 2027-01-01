@@ -69,7 +69,7 @@ impl G {
     }
     pub fn as_loc(&self, o: O) -> Loc { if o >= PLAYER0 { Loc::Base((o - PLAYER0) as u8) } else { self.loc(o) } }
     pub fn candidates(&self, it: &Item, t: &Tg) -> Vec<O> { let mut v = self.zone_of(&t.k); v.retain(|&o| self.target_ok(it, t, o)); v }
-    fn costs_more(&self, it: &Item, x: O) -> bool { self.on_board(x) && self.ctrl(x) != it.p && self.kw(x, Kw::Deflect) > 0 }
+    fn costs_more(&self, it: &Item, x: O) -> bool { !self.remake && self.on_board(x) && self.ctrl(x) != it.p && self.kw(x, Kw::Deflect) > 0 }
     fn has_targets(&self, it: &Item, tg: &[Tg]) -> bool {
         // Later slots can depend on earlier ones, so only the first slot and independent ones are checked with an empty item.
         for (k, t) in tg.iter().enumerate() {
@@ -98,7 +98,7 @@ impl G {
                 // units whose Deflect can't be paid are no real options
                 c.retain(|&x| !self.costs_more(&it, x) || { let mut j = it.clone(); j.t.push(Tgt { o: x, ep: 0, slot, at: Loc::None }); self.can_pay(p, &self.total(&j), self.purpose(&j)) });
                 // and neither are units that don't bring a discount when one is needed
-                if k == 0 && got.is_empty() && base == 0 && !self.can_pay(p, &self.total(&it), self.purpose(&it)) { c.retain(|&x| { let mut j = it.clone(); j.t.push(Tgt { o: x, ep: 0, slot, at: Loc::None }); self.can_pay(p, &self.total(&j), self.purpose(&j)) }) }
+                if k == 0 && got.is_empty() && base == 0 && !self.remake && !self.can_pay(p, &self.total(&it), self.purpose(&it)) { c.retain(|&x| { let mut j = it.clone(); j.t.push(Tgt { o: x, ep: 0, slot, at: Loc::None }); self.can_pay(p, &self.total(&j), self.purpose(&j)) }) }
                 if c.is_empty() { break }
                 let mut opts: Vec<Opt> = c.iter().map(|&x| if matches!(t.k, TK::Dest) { Opt::At(self.as_loc(x)) } else if x >= PLAYER0 { Opt::Player((x - PLAYER0) as u8) } else { Opt::Pick(x) }).collect();
                 if got.len() >= t.min as usize { opts.push(Opt::Done) }
@@ -266,7 +266,8 @@ impl G {
         use_src(&free, &mut e, &mut pips, &mut pl);
         let runes: Vec<O> = me.runes.iter().copied().filter(|o| !spare.contains(o)).collect();
         let ready = runes.iter().filter(|&&o| !self.o(o).exhausted).count() as i16;
-        if e > ready { use_src(&units, &mut e, &mut pips, &mut pl); if e > ready { return None } }
+        if e > ready { use_src(&units, &mut e, &mut pips, &mut pl); }
+        if e > ready { gold.sort_by_key(|g| -g.3.e); use_src(&gold, &mut e, &mut pips, &mut pl); if e > ready { return None } gold.retain(|g| !pl.src.iter().any(|s| s.0 == g.0)) }
         // match power to runes
         let dom = |o: O| self.c(o).dom;
         let mut left = vec![]; let mut matched: Vec<(u8, O)> = vec![];
@@ -276,7 +277,7 @@ impl G {
             match cand { Some(o) => { pl.rc.push(o); matched.push((m, o)) } None => left.push(m) }
         }
         let mut gi = gold.into_iter();
-        for m in left { match gi.find(|g| g.3.pips().iter().any(|x| x & m != 0)) { Some(g) => pl.src.push((g.0, g.1, g.2)), None => {
+        for m in left { match gi.find(|g| g.3.pips().iter().any(|x| x & m != 0)) { Some(g) => { pl.src.push((g.0, g.1, g.2)); e = (e - g.3.e).max(0) } None => {
             if !self.any_recycle_unit(p) { return None } return None } } }
         for g in gi { let Some((m, o)) = matched.pop() else { break }; if g.3.pips().iter().any(|x| x & m != 0) { pl.src.push((g.0, g.1, g.2)); pl.rc.retain(|&x| x != o) } }
         // exhaust runes for energy: the ones about to be recycled first, then the most common domain
@@ -478,7 +479,12 @@ impl G {
     fn hide_spots(&self, p: P) -> Vec<u8> {
         (0..self.bfs.len() as u8).filter(|&b| { let f = &self.bfs[b as usize]; f.ctrl as P == p && f.face.len() < 1 + self.flagged(flag::EXTRA_HIDE).filter(|&x| self.loc(x) == Loc::Bf(b) && (self.is_bf(x) || self.ctrl(x) == p)).count() }).collect()
     }
-    pub fn hide_cost(&self, p: P, o: O) -> Cost { if self.pm(p, |m| *m == Pm::FreeHide) || self.has_flag(p, flag::CHEAP_HIDE) { let _ = o; Cost::default() } else { Cost::pw(0, &[ANY]) } }
+    /// What hiding a card can cost: [A], or nothing once after Guerilla Warfare, or [1] instead with Teemo, Swift Scout.
+    pub fn hide_costs(&self, p: P) -> Vec<Cost> {
+        if self.pm(p, |m| *m == Pm::FreeHide) { return vec![Cost::default()] }
+        let mut v = vec![Cost::pw(0, &[ANY])]; if self.has_flag(p, flag::CHEAP_HIDE) { v.push(Cost { e: 1, ..Cost::default() }) }
+        v.retain(|c| self.can_pay(p, c, EFFECT)); v
+    }
     /// Activated abilities a player could use, before timing and cost checks.
     fn abilities(&self, p: P, lvl: u8, out: &mut Vec<Opt>) {
         for o in self.sources() {
@@ -518,7 +524,8 @@ impl G {
         if tm == Timing::Main {
             for u in self.my_units(p) { if !self.o(u).exhausted { for l in self.move_dests(u) { v.push(Opt::Move(u, l)) } } }
             let spots = self.hide_spots(p);
-            if !spots.is_empty() { for &o in me.hand.iter().chain(me.champ.iter()) { if self.card_kw(o, Kw::Hidden) > 0 && self.can_pay(p, &self.hide_cost(p, o), EFFECT) { for &b in &spots { v.push(Opt::Hide(o, b)) } } } }
+            let hide = if spots.is_empty() { vec![] } else { self.hide_costs(p) };
+            if !spots.is_empty() { for &o in me.hand.iter().chain(me.champ.iter()) { if self.card_kw(o, Kw::Hidden) > 0 && !hide.is_empty() { for &b in &spots { v.push(Opt::Hide(o, b)) } } } }
         }
         if !v.is_empty() {
             // manual rune use: one entry per domain and state is enough
@@ -546,7 +553,7 @@ impl G {
             Opt::RuneExh(o) => { self.om(o).exhausted = true; self.note("rune", p, o, |n| n.s = "exhaust"); self.add_pool(p, &Cost::e(1), 0); Ok(()) }
             Opt::RuneRec(o) => { let d = self.c(o).dom; self.note("rune", p, o, |n| n.s = "recycle"); self.recycle(&[o]); self.add_pool(p, &Cost::pw(0, &[d]), 0); Ok(()) }
             Opt::Hide(o, b) => {
-                let c = self.hide_cost(p, o); self.take_pm(p, |m| *m == Pm::FreeHide); self.pay(p, &c, EFFECT, &[])?;
+                let mut v = self.hide_costs(p); let c = if v.len() > 1 && !self.yes(p, "Recycle a rune to hide this? Otherwise pay 1 energy.", o)? { v.remove(1) } else if v.is_empty() { return Err(Stop::Illegal) } else { v.remove(0) }; self.take_pm(p, |m| *m == Pm::FreeHide); self.pay(p, &c, EFFECT, &[])?;
                 self.to_zone(o, Zone::Facedown, true); let t = self.turn; let x = self.om(o); x.loc = Loc::Bf(b); x.hid_turn = t; x.ctrl = p as u8; self.bfs[b as usize].face.push(o);
                 self.note("hide", p, o, |n| n.lt = Loc::Bf(b)); self.emit(Ev::Hide { o, p, bf: b }); Ok(())
             }
@@ -606,7 +613,7 @@ impl G {
                     e.x.iter().all(|&x| if e.many { g.x_from(p, src, x).len() >= n as usize || matches!(x, X::Xp(m) if g.pl[p].xp >= m * n as i16) } else { g.x_ok(p, src, src, x) }) && g.can_pay(p, &g.total(&j), g.purpose(&j))
                 };
                 if e.many {
-                    let mut hi = 0; while hi < 9 && ok(self, hi + 1) { hi += 1 }
+                    let hi = (1..=9).rev().find(|&n| ok(self, n)).unwrap_or(0);
                     if hi > 0 { let n = self.number(p, e.text, src, 0, hi as i16)?; if n > 0 { self.chain[ix].paid |= 1 << k; self.chain[ix].npaid = n as u8; for _ in 0..n { xs.extend(&e.x) } } }
                 } else if ok(self, 1) {
                     let must = (!self.can_pay(p, &self.total(&self.chain[ix]), self.purpose(&self.chain[ix])) && (e.free || e.less != Cost::default())) || {
@@ -844,13 +851,16 @@ impl G {
         let Some(k) = self.chain.iter().position(|i| i.id + CHAIN0 == o) else { return Ok(()) };
         let it = self.chain[k].clone(); let c = card(it.card);
         let (tg, modes): (&'static [Tg], &'static [Mode]) = if it.kind == IK::Spell { (&c.s.tg, &c.s.modes) } else { let a = self.ab_of(&it); (&a.tg, &a.modes) };
-        let back = it.p; self.chain[k].t.clear();
-        let _ = p;
+        let back = it.p; self.chain[k].t.clear(); self.chain[k].p = p;
+        // its costs are paid already, whatever is chosen now (755)
+        self.remake = true; let r = self.retarget1(k, &it, tg, modes); self.remake = false; self.chain[k].p = back; r
+    }
+    fn retarget1(&mut self, k: usize, it: &Item, tg: &'static [Tg], modes: &'static [Mode]) -> R {
         for rep in 0..it.reps as u16 {
-            if modes.is_empty() { if self.choose_targets(k, tg, rep * 100) == Err(Stop::Illegal) { self.chain[k].t = it.t.clone() } }
+            if modes.is_empty() { match self.choose_targets(k, tg, rep * 100) { Err(Stop::Illegal) => self.chain[k].t = it.t.clone(), r => r? } }
             else { for m in &it.modes { self.choose_targets(k, &modes[*m as usize].tg, rep * 100 + 10 * (*m as u16 + 1))? } }
         }
-        self.chain[k].p = back; Ok(())
+        Ok(())
     }
 }
 fn self_card(c: CardId, _o: O) -> CardId { c }

@@ -75,7 +75,7 @@ pub fn action(g: &G, d: &Dec, id: u16) -> Value {
         Opt::Play(u) | Opt::FromTrash(u) | Opt::Flow(u) | Opt::Hidden(u) => put("uid", json!(u)),
         Opt::RuneExh(u) => { put("uid", json!(u)); put("how", json!("exhaust")); put("manual", json!(true)) }
         Opt::RuneRec(u) => { put("uid", json!(u)); put("how", json!("recycle")); put("manual", json!(true)) }
-        Opt::Hide(u, b) => { put("uid", json!(u)); put("dest", json!(format!("bf{b}"))); put("cost", cost(&g.hide_cost(d.p, u))) }
+        Opt::Hide(u, b) => { put("uid", json!(u)); put("dest", json!(format!("bf{b}"))); put("cost", cost(&g.hide_costs(d.p).first().copied().unwrap_or_default())) }
         Opt::Move(u, l) => { put("uid", json!(u)); put("dest", json!(bot::loc(l))) }
         Opt::Act(me, via, ix) => { put("uid", json!(if via == me { me } else { via })); put("unit", json!(me)); put("ability", json!(ix)); }
         Opt::Pick(u) => { put("uid", uid(g, u)); if let Some(i) = g.chain_by(u) { put("chainId", json!(i.id)) } }

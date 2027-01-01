@@ -19,7 +19,7 @@ fn final_g2() -> Lab {
     t.g.bfs[0].ctrl = 0; t.g.pl[0].score = 7; t.g.pl[1].score = 6; t.g.bfs[0].scored[0] = true; t
 }
 #[test] #[ignore] fn final_g2_winning_turn() {
-    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(",").map(String::from).collect::<Vec<_>>() { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = final_g2(); let (x, l) = play(&mut t, &kind, s); if x == Some(0) { w += 1 } last = l; } println!("{kind}: {w}/10 {last:?}"); }
+    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(" ").map(String::from).collect::<Vec<_>>() { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = final_g2(); let (x, l) = play(&mut t, &kind, s); if x == Some(0) { w += 1 } last = l; } println!("{kind}: {w}/10 {last:?}"); }
 }
 
 /// The winning line from the video, move by move: it must win, or the test above asks for the impossible.
@@ -48,7 +48,7 @@ fn semi_g3() -> Lab {
     t.g.bfs[0].scored[0] = true; t.g.pl[0].score = 6; t.g.pl[1].score = 6; t
 }
 #[test] #[ignore] fn semi_g3_winning_turn() {
-    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(",") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = semi_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("semi {kind}: {w}/10 {last:?}"); }
+    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(" ") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = semi_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("semi {kind}: {w}/10 {last:?}"); }
 }
 /// Las Vegas quarterfinal Nasus v Sett, game 3, 11:20:20 (https://www.twitch.tv/videos/2956820035): 7-2 up, holding Frozen Fortress. The player's line is v12 in vods.rs. Rune split and the opponent's ready runes are read off the picture.
 fn quarter_g3() -> Lab {
@@ -59,5 +59,16 @@ fn quarter_g3() -> Lab {
     t.g.bfs[0].scored[0] = true; t.g.pl[0].score = 7; t.g.pl[1].score = 2; t
 }
 #[test] #[ignore] fn quarter_g3_winning_turn() {
-    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(",") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = quarter_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("quarter {kind}: {w}/10 {last:?}"); }
+    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(" ") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = quarter_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("quarter {kind}: {w}/10 {last:?}"); }
+}
+/// Las Vegas day 1, Rek'Sai v Draven, game 3, 3:54:25 (https://www.twitch.tv/videos/2955798637): 7-7, Forbidding Waste already taken this turn, Draven, Showboat just killed by Hidden Blade. Everything at home has +2 from a second Undertitan. Hands, and Switcheroo as the hidden card, are guesses.
+fn reksai_g3() -> Lab {
+    let mut t = Lab::new(); t.g.turn = 9; t.bf(0, "Forbidding Waste"); t.bf(1, "Startipped Peak"); let l = t.legend(0, "Rek'Sai, Void Burrower"); t.g.om(l).exhausted = true; t.legend(1, "Draven, Glorious Executioner");
+    let u = t.put(0, "Undertitan", B0); t.g.om(u).exhausted = true; let w = t.put(0, "Hunting Dog", B0); t.g.om(w).exhausted = true;
+    for c in ["Undertitan", "Shimmering Swimmer", "Rek'Sai, Breacher", "Mordekaiser, Dominating"] { let x = t.base(0, c); t.g.give(x, 2); }
+    t.put(1, "Evelynn, Entrancing", B1); t.put(1, "Ferrous Forerunner", B1); t.hidden(1, "Switcheroo", 1); for c in ["Gust", "Evelynn, Entrancing"] { t.hand(1, c); }
+    for c in ["Salvage", "Imperial Decree"] { t.hand(0, c); } t.g.bfs[0].scored[0] = true; t.g.pl[0].score = 7; t.g.pl[1].score = 7; t
+}
+#[test] #[ignore] fn reksai_g3_winning_turn() {
+    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(" ") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = reksai_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("reksai {kind}: {w}/10 {last:?}"); }
 }

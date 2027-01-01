@@ -41,15 +41,16 @@ impl Bot {
 impl Bot {
     /// Plans whole turns: a beam of action orders for this turn, and the opponent's likely answer to the best few.
     fn plan(&mut self, g: &Game, v: &[u16]) -> u16 {
-        let p = g.dec().unwrap().p; let salt = self.rand(1 << 16); let seed = self.rng ^ 0x5bd1;
+        let p = g.dec().unwrap().p; let salt = self.rand(1 << 16); let seed = self.rng ^ 0x5bd1; WORK.with(|x| x.set(0));
         if let Some(i) = self.hunt(g, v, p, salt) { return i }
         let main = matches!(g.dec().unwrap().kind, Dk::Main);
         // (value now, first step, state) of every way to stop
         let mut ends: Vec<(f32, u16, Game)> = vec![];
-        let width = if main { 6 } else { 1 };
+        let width = if main { self.w[26] as usize } else { 1 };
         let root = g.sim(|x| determinize(x, p, seed));
         let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root)];
-        for depth in 0..if main { 7 } else { 1 } {
+        for depth in 0..if main { self.w[27] as usize } else { 1 } {
+            if work() > 12000 { break }
             let mut next: Vec<(f32, u16, Game)> = vec![];
             for (_, first, s) in &beam {
                 let o = if depth == 0 { v.to_vec() } else { options(s) };
@@ -65,18 +66,18 @@ impl Bot {
             next.sort_by(|a, b| b.0.total_cmp(&a.0));
             // different orders often reach the same position
             let mut seen: Vec<(u32, usize, usize)> = vec![]; next.retain(|n| { let k = (n.0.to_bits(), n.2.g.pl[p].hand.len(), n.2.g.board.len()); let new = !seen.contains(&k); seen.push(k); new });
-            next.truncate(width); if next.is_empty() { break } beam = next.into_iter().map(|(e, f, s)| (e, f, s.sim(|x| x.auto = 3))).collect();
+            next.truncate(width); if next.is_empty() { break } beam = next.into_iter().map(|(e, f, s)| (e, f, s.sim(|x| x.auto = 27))).collect();
         }
         if ends.is_empty() { return greedy(g, v, 0, salt).0 }
         ends.sort_by(|a, b| b.0.total_cmp(&a.0));
         if ends[0].0 > 5e3 { return ends[0].1 }
-        let keep = (self.iters as usize / 10).max(2); ends.truncate(keep);
+        let keep = self.w[24] as usize; ends.truncate(keep);
         if ends.iter().all(|e| e.1 == ends[0].1) { return ends[0].1 }
         let n = (self.iters as usize / ends.len()).max(1); let mut best = (f32::MIN, v[0]);
         let seeds: Vec<u64> = (0..n).map(|_| self.rand(1 << 30) as u64).collect();
         for (e, f, s) in &ends {
             let mut sum = 0.0; for &sd in &seeds { sum += after(s, p, sd) }
-            let x = sum / n as f32 + e * 0.15; if x > best.0 { best = (x, *f) }
+            let x = sum / n as f32 + e * self.w[25]; if x > best.0 { best = (x, *f) }
         }
         best.1
     }
@@ -84,7 +85,7 @@ impl Bot {
 impl Bot {
     /// Looks for a win this turn when the points for it are on the table. Early moves of such a line can look like losses, so it has its own search and its own idea of progress.
     fn hunt(&mut self, g: &Game, v: &[u16], p: P, salt: usize) -> Option<u16> {
-        if self.w[23] < 0.0 || !reachable(&g.g, p) { return None }
+        if !reachable(&g.g, p) { return None }
         HUNT.with(|h| h.set(p as u8 + 1)); let r = self.hunt1(g, v, p, salt); HUNT.with(|h| h.set(0)); r
     }
     fn hunt1(&mut self, g: &Game, v: &[u16], p: P, salt: usize) -> Option<u16> {
@@ -112,8 +113,10 @@ fn reachable(g: &G, p: P) -> bool {
 }
 /// First steps of action orders that win this turn against an opponent who doesn't respond.
 fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize) -> Vec<u16> {
-    let mut won: Vec<u16> = vec![]; let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root.sim(|x| x.auto = 3 & !(1 << p)))];
+    let mut won: Vec<u16> = vec![]; let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root.sim(|x| x.auto = 27 & !(9 << p)))];
+    let start = work();
     for d in 0..depth {
+        if work() - start > 12000 { break }
         let mut next: Vec<(f32, u16, Game)> = vec![]; let mut seen: Vec<(u32, usize, usize)> = vec![];
         for (_, first, s) in &beam {
             let o = if d == 0 { v.to_vec() } else { options(s) };
@@ -134,32 +137,34 @@ fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize) -
         next.sort_by(|a, b| b.0.total_cmp(&a.0));
         // the easy battlefield first is often the wrong order, so positions compete only with those that scored as many
         let mut kept = [0; 4]; next.retain(|n| { let k = n.2.g.bfs.iter().filter(|b| b.scored[p]).count().min(3); kept[k] += 1; kept[k] <= width });
-        beam = next.into_iter().map(|(e, f, s)| (e, f, s.sim(|x| x.auto = 3))).collect();
+        beam = next.into_iter().map(|(e, f, s)| (e, f, s.sim(|x| x.auto = 27))).collect();
     }
     won
 }
+fn opt(k: u32) -> bool { W.with(|x| x.get())[23] as u32 & k != 0 }
 /// Takes an option and answers everything that follows until the turn player is free to act. Style 1 moves every unit that can join, 2 moves one alone.
 fn settle(g: &Game, id: u16, p: P, salt: usize, style: u8) -> Option<Game> {
-    let mut s = g.sim(|_| {}); s.auto(7); if s.apply(id).is_err() { return None }
+    WORK.with(|x| x.set(x.get() + 1));
+    let mut s = g.sim(|_| {}); s.auto(if opt(1) { 7 | 8 << (1 - p) } else { 31 }); if s.apply(id).is_err() { return None }
     let mut guard = 0;
     while !s.over() && !resting(&s.g) && guard < 80 {
         guard += 1; let v = options(&s); let d = s.dec().unwrap();
         let done = |o: &u16| d.opts[*o as usize] == Opt::Done;
         let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) && d.p != p { v[0] }
             else if style > 0 && d.kind == Dk::MoveMore && v.iter().any(done) { *v.iter().find(|o| done(o) == (style == 2)).unwrap() }
-            else { greedy(&s, &v, 1, salt).0 };
+            else { quick(&s, &v, salt) };
         if s.apply(a).is_err() { return None }
     }
     Some(s)
 }
 /// The position once the opponent has had a simple turn with cards it could hold, at the start of our next main phase.
 fn after(g: &Game, p: P, seed: u64) -> f32 {
-    let mut s = g.sim(|x| { determinize(x, p, seed); x.auto = 3 }); let mut guard = 0; let mut theirs = s.g.active != p;
+    let mut s = g.sim(|x| { determinize(x, p, seed); x.auto = if opt(2) { 3 } else if opt(4) { 3 | 8 << (1 - x.active) } else { 27 } }); let mut guard = 0; let mut theirs = s.g.active != p;
     while !s.over() && guard < 120 {
         guard += 1; let d = s.dec().unwrap(); if s.g.active != p { theirs = true }
         if theirs && s.g.active == p && matches!(d.kind, Dk::Main) { break }
         let v = options(&s);
-        let a = if s.g.active == p && matches!(d.kind, Dk::Main) { let e = d.opts.iter().position(|o| *o == Opt::EndTurn).unwrap() as u16; if v.contains(&e) { e } else { v[0] } } else if v.len() == 1 { v[0] } else { greedy(&s, &v, 1, seed as usize & 0xffff).0 };
+        let a = if s.g.active == p && matches!(d.kind, Dk::Main) { let e = d.opts.iter().position(|o| *o == Opt::EndTurn).unwrap() as u16; if v.contains(&e) { e } else { v[0] } } else if v.len() == 1 { v[0] } else { quick(&s, &v, seed as usize & 0xffff) };
         if s.apply(a).is_err() { break }
     }
     eval(&s.g, p)
@@ -188,7 +193,8 @@ fn resting(g: &G) -> bool { g.chain.is_empty() && g.show.is_none() && matches!(g
 fn try_option(g: &Game, id: u16, p: P, depth: u8, salt: usize) -> f32 {
     let d = g.dec().unwrap(); let o = d.opts[id as usize];
     if matches!(o, Opt::EndTurn) { return eval(&g.g, p) + 0.05 }
-    let mut s = g.sim(|_| {}); s.auto(7); if s.apply(id).is_err() { return -1e9 }
+    WORK.with(|x| x.set(x.get() + 1));
+    let mut s = g.sim(|_| {}); s.auto(31); if s.apply(id).is_err() { return -1e9 }
     let mut guard = 0;
     while !s.over() && !resting(&s.g) && guard < 60 {
         guard += 1; let v = options(&s); let d = s.dec().unwrap();
@@ -200,8 +206,11 @@ fn try_option(g: &Game, id: u16, p: P, depth: u8, salt: usize) -> f32 {
     if matches!(o, Opt::Pass | Opt::No | Opt::Done) { e += 0.1 }
     e
 }
-fn greedy(g: &Game, v: &[u16], depth: u8, salt: usize) -> (u16, f32) {
-    let p = g.dec().unwrap().p; let lim = match depth { 0 => 60, 1 => 10, _ => 4 };
+/// A greedy answer inside a simulation: looks at up to ten options and settles what follows each of them roughly.
+fn quick(g: &Game, v: &[u16], salt: usize) -> u16 { choose(g, v, 2, 10, salt).0 }
+fn greedy(g: &Game, v: &[u16], depth: u8, salt: usize) -> (u16, f32) { choose(g, v, depth, match depth { 0 => 60, 1 => 10, _ => 4 }, salt) }
+fn choose(g: &Game, v: &[u16], depth: u8, lim: usize, salt: usize) -> (u16, f32) {
+    let p = g.dec().unwrap().p;
     let mut best = (v[0], -1e9f32);
     for (k, &i) in v.iter().enumerate() {
         if k >= lim { break }
@@ -213,8 +222,11 @@ fn greedy(g: &Game, v: &[u16], depth: u8, salt: usize) -> (u16, f32) {
 /// Might without boosts that end this turn.
 fn lasting(g: &G, o: O) -> i16 { let ep = g.o(o).ep; let t: i16 = g.mods.iter().filter(|m| m.o == o && m.ep == ep && m.d == Dur::Turn).map(|m| if let M::Might(n) = m.m { n } else { 0 }).sum(); (g.might_raw(o) - t).max(0) }
 /// What a position is worth, in units of about one Might on the board. The order matches `eval`.
-pub type Weights = [f32; 24];
-pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 0.0];
+pub type Weights = [f32; 28];
+pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 0.0, 6.0, 0.15, 6.0, 7.0];
+// Positions tried since the decision began: bounds the time a decision can take.
+thread_local! { static WORK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) } }
+fn work() -> u32 { WORK.with(|x| x.get()) }
 thread_local! { static HUNT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) } }
 thread_local! { static W: std::cell::Cell<Weights> = const { std::cell::Cell::new(WEIGHTS) } }
 /// How good the state looks for `p`.

@@ -52,7 +52,7 @@ pub fn add(m: &mut Map) {
         "Allay, Eager Admirer" => s().stat(|g, m, o, c| if o != m && g.at_bf(m) && g.friends(m, o) && g.loc(m) == g.loc(o) { c.kw[Kw::Deflect as usize] += 1 }),
         "Enthusiastic Promoter" => s().a(on(hold()).run(|g, i| { let l = g.here(i); for o in g.units_at(l).collect::<Vec<_>>() { g.buff(o); } Ok(()) })),
         "Flurry of Feathers" => sp_modes(1, vec![mode("Counter a spell", vec![spell()], counters()), mode("Play four 1 Might Birds with Deflect", vec![], |g, i| { for _ in 0..4 { g.token_i(i, db().tok.bird, false)?; } Ok(()) })]),
-        "Forgotten Signpost" => s().a(action().t(fu().f(|g, i, o| g.my_units(i.p).any(|x| x != o && g.loc(x) != g.loc(o)))).x(X::ExhOther).exh().text("Exhaust a unit to move another one to it").run(|g, i| { if let (Some(o), Some(&x)) = (i.a(), i.given.first()) { let l = g.loc(x); if g.on_board(x) { g.go(o, l, i.p)?; } } Ok(()) })),
+        "Forgotten Signpost" => s().a(action().t(fu().f(|g, i, o| g.my_units(i.p).any(|x| x != o && g.loc(x) != g.loc(o) && (!g.o(x).exhausted || i.given.contains(&x))))).x(X::ExhOther).exh().text("Exhaust a unit to move another one to it").run(|g, i| { if let (Some(o), Some(&x)) = (i.a(), i.given.first()) { let l = g.loc(x); if g.on_board(x) { g.go(o, l, i.p)?; } } Ok(()) })),
         "Friendship" => sp(vec![u()], |g, i| { let n = g.tags4(i.p); gives(n)(g, i) }),
         "Mosstomper" => lvl(3, |c| { c.might += 1; c.kw[Kw::Deflect as usize] += 1 }),
         "Trevor Snoozebottom" => s().a(on(hold()).run(|g, i| { let l = g.here(i); g.token(i.p, db().tok.sprite, l, true)?; Ok(()) })),
@@ -145,7 +145,7 @@ pub fn add(m: &mut Map) {
             let v: Vec<usize> = on.iter().copied().chain((0..all.len()).filter(|k| !on.contains(k))).collect(); let t: Vec<&'static str> = v.iter().map(|&k| all[k].as_str()).collect();
             let k = g.choose_text(i.p, "Name a tag", i.src, &t)?; g.om(i.src).named = v[k] as u16; Ok(()) })
             .a(act().exh().t(u().f(|g, i, o| g.tag(o, &db().tags[g.o(i.src).named as usize]))).text("Give a unit with the named tag -2 Might").run(weakens(2, -99))),
-        "Bone Skewer" => sp(vec![bf().free()], |g, i| { let q = i.opp(); let h = g.pl[q].hand.clone(); g.show_cards(q, &h); let Some(b) = i.a() else { return Ok(()) }; let l = g.loc(b);
+        "Bone Skewer" => sp(vec![bf()], |g, i| { let q = i.opp(); let h = g.pl[q].hand.clone(); g.show_cards(q, &h); let Some(b) = i.a() else { return Ok(()) }; let l = g.loc(b);
             let v: Vec<O> = h.into_iter().filter(|&o| g.c(o).ty == Ty::Unit).collect(); if let Some(o) = g.pick_may(i.p, "Choose a unit they must play there", i.src, &v)? { g.play(q, o, Alt::Free, Some(l)); g.delay(i, 0, Info { o, ..Info::default() }, vec![], Dur::Turn, true) } Ok(()) })
             .a(delayed(ev(E_PLAY, |g, c, e| match *e { Ev::Play { o, .. } if o == c.info.o => Info::at(g, o), _ => None })).run(|g, i| { if let Some(o) = g.alive(&i.info) { g.stun(i, o) } Ok(()) })),
         "Conscription" => sp(vec![eu().bf().f(|g, i, o| i.paid(0) || g.might(o) <= 3)], |g, i| { if let Some(o) = i.a() { g.change_control(o, i.p); g.exhaust(o); g.recall(o) } Ok(()) }).extra(opt("Spend 5 XP to choose any enemy unit?").x(X::Xp(5))),

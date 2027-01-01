@@ -194,7 +194,7 @@ pub struct G {
     /// Legends added while a unit is on the board: legend, unit, its ep.
     pub lent: Vec<(O, O, u16)>,
     // choice machinery
-    pub ans: Vec<u16>, pub cur: usize, pub act_at: Option<usize>, pub dec: Option<Dec>, pub ban: Vec<u16>, pub fizz: bool, pub notes: Vec<Note>, pub quiet: bool, /** Players who never respond (bit per player), and 4 to skip working out the options of a main phase, for quick simulations. */ pub auto: u8, pub order: bool,
+    pub ans: Vec<u16>, pub cur: usize, pub act_at: Option<usize>, pub dec: Option<Dec>, pub ban: Vec<u16>, pub fizz: bool, pub notes: Vec<Note>, pub quiet: bool, /** Players who never respond (bit per player), and 4 to skip working out the options of a main phase, for quick simulations. */ pub remake: bool, pub auto: u8, pub order: bool,
     pub depth: std::cell::Cell<u8>, pub memo_on: std::cell::Cell<bool>, pub memo: std::cell::RefCell<Vec<Option<Ch>>>, pub halt: u16, pub res: u16, pub toll: (u16, u8), pub lvl: u8, pub entered: Vec<(O, Item)>,
 }
 
@@ -999,7 +999,7 @@ pub fn setup(decks: [&Deck; 2], seed: u64, first: Option<P>) -> Result<G, String
     let mut g = G {
         objs: Vec::with_capacity(160), pl: Default::default(), board: vec![], bfs: vec![], mods: vec![], pmods: vec![], delayed: vec![], chain: vec![], chain_trig: false, prio: 0, passes: 0, show: None, show_ended: false,
         turn: 0, active: 0, first: 0, phase: Ph::Setup, sub: 0, extra_turns: vec![], dirty: false, winner: None, reason: "", rng: seed.wrapping_mul(0x9E3779B97F4A7C15) ^ 0xD1B54A32D192ED03, next_id: 0, dying: vec![], excess: [0; 2], conq_open: false, died_any: 0, named: 0, chosen_sf: [NO; 2], chosen: [0; 2], doomed: vec![], echo: false, kept: vec![],
-        ans: vec![], cur: 0, auto: 0, toll: (0, 0), lent: vec![], act_at: None, dec: None, ban: vec![], fizz: false, notes: vec![], quiet: false, order: false, depth: Default::default(), memo_on: Default::default(), memo: Default::default(), halt: 0, res: 0, lvl: 0, entered: vec![],
+        ans: vec![], cur: 0, remake: false, auto: 0, toll: (0, 0), lent: vec![], act_at: None, dec: None, ban: vec![], fizz: false, notes: vec![], quiet: false, order: false, depth: Default::default(), memo_on: Default::default(), memo: Default::default(), halt: 0, res: 0, lvl: 0, entered: vec![],
     };
     if g.rng == 0 { g.rng = 1 }
     for _ in 0..8 { g.rand(2); }
