@@ -31,7 +31,7 @@ export type View = {
 export type GameEvent = { type: string; [field: string]: unknown };
 export interface Game {
   start(seat?: Seat | null): GameEvent[]; view(seat?: Seat | null): View; decision(): Decision | null; legalActions(seat: Seat): Action[]; apply(id: number, seat?: Seat | null): GameEvent[];
-  botAction(seat?: Seat, options?: { level?: "random" | "greedy" | "search"; iterations?: number }): number; log(): number[]; clone(): Game; free(): void;
+  botAction(seat?: Seat, options?: { level?: "random" | "greedy" | "search" | "plan"; iterations?: number }): number; log(): number[]; clone(): Game; free(): void;
 }
 export type Setup = { seed?: number; decks: [string | DeckList, string | DeckList]; first?: Seat | null };
 export interface Engine { cards(): CardInfo[]; decks(): (DeckList & { id: string })[]; newGame(setup: Setup): Game; replay(setup: Setup & { log: number[] }): Game }

@@ -118,7 +118,7 @@ impl G {
             0 => {
                 if !s.combat && self.both_at(s.bf) { self.start_combat(s.bf); self.dirty = true; return Ok(()) }
                 let p = s.focus;
-                if self.auto & 1 << p != 0 && self.ans.len() == self.cur { let sh = self.show.as_mut().unwrap(); sh.passes += 1; if sh.passes >= 2 { sh.step = if s.combat { 1 } else { 9 } } else { sh.focus = 1 - p } return Ok(()) }
+                if self.auto & 8 << p != 0 && self.ans.len() == self.cur { let sh = self.show.as_mut().unwrap(); sh.passes += 1; if sh.passes >= 2 { sh.step = if s.combat { 1 } else { 9 } } else { sh.focus = 1 - p } return Ok(()) }
                 let acts = self.actions(p, Timing::Focus);
                 let mut o = vec![Opt::Pass]; o.extend(acts);
                 let src = self.bfs[b].o;

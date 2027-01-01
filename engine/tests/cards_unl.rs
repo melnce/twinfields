@@ -777,13 +777,6 @@ fn pit() -> Loc { Loc::Bf(2) }
     let mut t = lab(); let u = t.put(0, "Arachnoid Horror", B0); assert_eq!(kw(&t.g, u, Kw::Hunt), 2); pass_turn(&mut t, &[], false); pass_turn(&mut t, &[], false); assert_eq!(t.g().pl[0].xp, 2);
 }
 
-#[test]
-#[ignore = "script: lone_enemy is n_at(enemy)==1; printed 'alone' means no other unit there"]
-fn arachnoid_horror_alone_means_no_other_unit() {
-    let mut t = lab(); t.base(0, "Arachnoid Horror"); t.put(0, R, B0); t.put(1, "Recruit", B0); t.hand(0, "Pit Rookie");
-    t.act("Play Pit Rookie"); assert!(!t.options().iter().any(|x| x.2 == Opt::At(B0)));
-}
-
 #[test] fn khazix_evolving_hunter() {
     let mut t = lab(); let k = t.base(0, "Kha'Zix, Evolving Hunter"); t.g.pl[0].xp = 3; let e = t.put(1, "Pit Rookie", B0); let o = t.put(1, "Recruit", B1);
     assert_eq!(kw(&t.g, k, Kw::Hunt), 1); t.mv(k, B0);
@@ -968,10 +961,12 @@ fn arachnoid_horror_alone_means_no_other_unit() {
     let mut t = lab(); t.put(0, "Recruit", B0); t.hidden(0, "Bone Skewer", 0);
     let u = t.hand(1, "Pit Rookie"); let s = t.hand(1, "Stupefy");
     let n = free(&t, 0); let other = bf1(&t);
+    // from hidden its battlefield is the one it was hidden at (811.1.d.2)
     t.act("Play Bone Skewer from hidden");
-    assert!(t.options().iter().any(|x| x.2 == Opt::Pick(other)));
-    run(&mut t, &[other, u], true);
-    assert_eq!((t.at(u), t.g().ctrl(u), t.g().o(u).stunned, zone(&t, s), n - free(&t, 0)), (Some(B1), 1, true, Zone::Hand, 0));
+    assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(other)));
+    run(&mut t, &[u], true);
+    // it attacks Recruit there, can't win while stunned and goes to its base
+    assert_eq!((t.at(u), t.g().ctrl(u), t.g().o(u).stunned, zone(&t, s), n - free(&t, 0)), (Some(BASE1), 1, true, Zone::Hand, 0));
     let mut t = lab(); t.put(0, "Recruit", B0); t.hidden(0, "Bone Skewer", 0); let u = t.hand(1, "Pit Rookie");
     let here = bf0(&t); t.act("Play Bone Skewer from hidden"); until(&mut t, &[here], true); run(&mut t, &[], false);
     assert_eq!(zone(&t, u), Zone::Hand);

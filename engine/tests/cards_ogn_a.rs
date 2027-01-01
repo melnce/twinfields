@@ -450,7 +450,6 @@ const R: &str = "Battering Ram"; // 5 Might, no abilities
 }
 
 #[test]
-#[ignore = "engine: retarget after Mystic Reversal does not offer new targets"]
 fn mystic_reversal_new_choices() {
     let mut t = lab(); let ours = t.put(0, "Pit Rookie", B0); let theirs = t.put(1, "Pit Rookie", B1);
     t.hand(1, "Hextech Ray"); t.hand(0, "Mystic Reversal");

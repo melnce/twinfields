@@ -817,16 +817,14 @@ fn hold_twice(t: &mut Lab) { pass_turn(t, &[], false); pass_turn(t, &[], false);
 }
 
 #[test] fn battlefield_armorer() {
-    let mut t = lab(); t.base(0, "Battlefield Armorer"); let g = t.put(0, "Pack of Wonders", B0);
-    t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], true);
-    assert_eq!(zone(&t, g), Zone::Hand);
-    let mut t = lab(); t.base(0, "Battlefield Armorer"); let g = t.put(0, "Pack of Wonders", B0);
-    t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], false);
-    assert_ne!(zone(&t, g), Zone::Hand);
+    for yes in [true, false] {
+        let mut t = lab(); t.base(0, "Battlefield Armorer"); let u = t.put(0, R, B0); let g = t.put(0, "Doran's Blade", B0); t.g.om(g).host = u;
+        t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], yes);
+        assert_eq!(zone(&t, g), if yes { Zone::Hand } else { Zone::Trash });
+    }
 }
 
 #[test]
-#[ignore = "engine: Die loc is already gone, so 'at a battlefield' cannot be checked in the card script"]
 fn battlefield_armorer_base_gear() {
     let mut t = lab(); t.base(0, "Battlefield Armorer"); let g = t.base(0, "Pack of Wonders");
     t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], true);
@@ -1013,12 +1011,11 @@ fn battlefield_armorer_base_gear() {
 }
 
 #[test]
-#[ignore = "engine: contest during enter runs before NextUnitBuff, so a unit played onto a held battlefield is not buffed"]
 fn last_caress_buffs_on_a_battlefield() {
-    let mut t = lab(); t.g.bfs[1].ctrl = 1; t.hand(0, "Last Caress"); t.hand(0, "Recruit");
+    let mut t = lab(); t.bf(1, "Minefield"); t.g.bfs[1].ctrl = 1; t.hand(0, "Last Caress"); t.hand(0, "Pit Rookie");
     t.act("Play Last Caress"); prio(&mut t); run(&mut t, &[], true);
-    play_at(&mut t, "Recruit", B1, &[]);
-    assert_eq!(t.g().o(find_on(&t, "Recruit")).buffs, 1);
+    play_at(&mut t, "Pit Rookie", B1, &[]);
+    assert_eq!(t.g().o(find_on(&t, "Pit Rookie")).buffs, 1);
 }
 
 #[test] fn jarvan_iv_exemplar_of_demacia() {

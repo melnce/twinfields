@@ -853,7 +853,6 @@ fn play_once(t: &mut Lab, n: &str, picks: &[O], yes: bool) {
 }
 
 #[test]
-#[ignore = "engine: Chem-Baroness extra [1] on Gold is not applied when paying"]
 fn renata_glasc_chem_baroness_gold_plus() {
     let mut t = lab(); t.legend(0, "Renata Glasc, Chem-Baroness"); let g = t.base(0, "Gold"); t.base(0, R); t.hand(0, "Stupefy");
     t.g.om(g).exhausted = false;
