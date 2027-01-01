@@ -229,6 +229,12 @@ thread_local! { static WORK: std::cell::Cell<u32> = const { std::cell::Cell::new
 fn work() -> u32 { WORK.with(|x| x.get()) }
 thread_local! { static HUNT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) } }
 thread_local! { static W: std::cell::Cell<Weights> = const { std::cell::Cell::new(WEIGHTS) } }
+/// What each weight is multiplied with in `eval`; weight 11 multiplies 8 to 10, so these follow at the end as extra columns. For working weights out from game results.
+pub fn features(g: &G, p: P) -> Vec<f32> {
+    let keep = W.with(|x| x.get()); let one = |k: usize, u: f32| { let mut w = [0.0; 28]; w[k] = 1.0; w[11] = u; W.with(|x| x.set(w)); eval(g, p) };
+    let zero = one(27, 0.0); let mut v: Vec<f32> = (0..27).map(|k| if k == 11 { 0.0 } else { one(k, 0.0) - zero }).collect();
+    for k in 8..11 { v.push(one(k, 1.0) - zero - v[k]) } v.push(zero); W.with(|x| x.set(keep)); v
+}
 /// How good the state looks for `p`.
 pub fn eval(g: &G, p: P) -> f32 { g.frozen(|g| eval1(g, p)) }
 fn eval1(g: &G, p: P) -> f32 {
