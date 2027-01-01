@@ -887,3 +887,349 @@ fn arachnoid_horror_alone_means_no_other_unit() {
     assert_eq!((n - free(&t, 0), r - t.g().pl[0].runes.len()), (5, 1));
 }
 
+// ---- UNL batch 4 ----
+#[test] fn blast_cone() {
+    // When you play this, you may move an enemy unit.
+    let mut t = lab(); let e = t.put(1, "Recruit", B1); let f = t.base(1, "Recruit"); t.hand(0, "Blast Cone");
+    let n = free(&t, 0);
+    t.act("Play Blast Cone"); decline(&mut t); run(&mut t, &[e], true);
+    assert_eq!(t.at(e), Some(B0)); assert_eq!(t.at(f), Some(BASE1));
+    assert_eq!(n - free(&t, 0), 4); // 4 energy; the Chaos pip recycles a rune already counted
+    let c = find_on(&t, "Blast Cone"); assert!(t.g().o(c).exhausted); assert!(t.g().o(e).stunned);
+    // decline the move
+    let mut t = lab(); let e = t.put(1, "Recruit", B0); t.hand(0, "Blast Cone");
+    t.act("Play Blast Cone"); run(&mut t, &[], false); assert_eq!(t.at(e), Some(B0)); assert!(!t.g().o(e).stunned);
+}
+
+#[test] fn existential_dread() {
+    // [Action] [Repeat] [2]  [Stun] an attacking enemy. If already stunned, return it to hand.
+    let mut t = lab(); t.put(0, "Recruit", B0); let a = t.base(1, R); t.hand(0, "Existential Dread");
+    pass_turn(&mut t, &[], false); t.mv(a, B0);
+    for _ in 0..30 { if t.options().iter().any(|x| x.1.starts_with("Play Existential Dread")) { break } t.act("Pass"); }
+    act(&mut t, "Play Existential Dread"); decline(&mut t); run(&mut t, &[a], true);
+    assert!(t.g().o(a).stunned); // stunned attackers deal no damage and may leave the battlefield after combat
+    let mut t = lab(); t.put(0, "Recruit", B0); let a = t.base(1, R); t.hand(0, "Existential Dread");
+    pass_turn(&mut t, &[], false); t.mv(a, B0);
+    for _ in 0..30 { if t.options().iter().any(|x| x.1.starts_with("Play Existential Dread")) { break } t.act("Pass"); }
+    act(&mut t, "Play Existential Dread"); t.act("Yes"); decline(&mut t); run(&mut t, &[a, a], true);
+    assert_eq!(zone(&t, a), Zone::Hand);
+    // nothing is attacking, so the spell has no target
+    let mut t = lab(); t.put(1, R, B0); t.hand(0, "Existential Dread");
+    assert!(!t.can("Play Existential Dread"));
+}
+
+#[test] fn insightful_investigator() {
+    // When you play me, choose an opponent. They reveal. You may pay 2 XP to make them discard that card and draw 1.
+    let mut t = lab(); let c = t.hand(1, "Stupefy"); t.hand(0, "Insightful Investigator");
+    let n = free(&t, 0); cast(&mut t, "Insightful Investigator", &[]);
+    assert_eq!((zone(&t, c), t.g().pl[0].xp, n - free(&t, 0)), (Zone::Hand, 0, 3));
+    let mut t = lab(); t.g.pl[0].xp = 2; let c = t.hand(1, "Stupefy"); t.deck(1, R); t.hand(0, "Insightful Investigator");
+    t.act("Play Insightful Investigator"); run(&mut t, &[], true); // Done: decline
+    assert_eq!((zone(&t, c), t.g().pl[0].xp), (Zone::Hand, 2));
+    let mut t = lab(); t.g.pl[0].xp = 2; let c = t.hand(1, "Stupefy"); t.deck(1, R); t.hand(0, "Insightful Investigator");
+    t.act("Play Insightful Investigator"); run(&mut t, &[c], true);
+    assert_eq!((zone(&t, c), t.g().pl[0].xp, t.hand_n(1)), (Zone::Trash, 0, 1));
+}
+
+#[test] fn scryers_bloom() {
+    // This enters exhausted. Kill this, [1], [E]: Predict 2, then draw 1. Gain 1 XP.
+    let mut t = lab(); t.hand(0, "Scryer's Bloom"); let n = free(&t, 0); cast(&mut t, "Scryer's Bloom", &[]);
+    let g = find_on(&t, "Scryer's Bloom"); assert!(t.g().o(g).exhausted); assert_eq!(n - free(&t, 0), 1);
+    assert!(!t.options().iter().any(|x| x.1.starts_with("Scryer's Bloom")));
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[], false);
+    assert!(!t.g().o(g).exhausted);
+    let h = t.hand_n(0); act(&mut t, "Scryer's Bloom"); run(&mut t, &[], true);
+    assert!(dead(&t, g)); assert_eq!((t.g().pl[0].xp, t.hand_n(0)), (1, h + 1));
+}
+
+#[test] fn sinister_poro() {
+    // When I attack, you may pay [1] to move an enemy unit here to its base.
+    let mut t = lab(); let p = t.base(0, "Sinister Poro"); let here = t.put(1, "Recruit", B0); let away = t.put(1, "Recruit", B1);
+    t.mv(p, B0); assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(away)));
+    run(&mut t, &[here], true); assert_eq!((t.at(here), t.at(away)), (Some(BASE1), Some(B1)));
+    let mut t = lab(); let p = t.base(0, "Sinister Poro"); let here = t.put(1, R, B0);
+    t.mv(p, B0); run(&mut t, &[], false); assert_eq!(t.at(here), Some(B0));
+}
+
+#[test] fn the_list() {
+    // As you play this, name a tag. [E]: Give a unit with the named tag -2 [M] this turn.
+    let mut t = lab(); let u = t.put(1, R, B0); let v = t.put(1, "Pit Rookie", B1); t.hand(0, "The List");
+    t.act("Play The List"); t.act("Noxus"); // enemy tags are offered first, but Bilgewater sorts before Noxus
+    let g = find_on(&t, "The List");
+    act(&mut t, "The List"); assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(v)));
+    run(&mut t, &[u], true); assert_eq!(t.m(u), 3); assert!(t.g().o(g).exhausted);
+    pass_turn(&mut t, &[], false); assert_eq!(t.m(u), 5);
+}
+
+#[test] fn bone_skewer() {
+    // [Hidden] Choose a battlefield. Opponent reveals. You may choose a unit; they play it there ignoring costs, then [Stun] it.
+    let mut t = lab(); t.put(0, "Recruit", B0); t.hand(0, "Bone Skewer");
+    assert!(t.options().iter().any(|x| x.1.starts_with("Hide Bone Skewer")));
+    let mut t = lab(); t.put(0, "Recruit", B0); t.hidden(0, "Bone Skewer", 0);
+    let u = t.hand(1, "Pit Rookie"); let s = t.hand(1, "Stupefy");
+    let n = free(&t, 0); let other = bf1(&t);
+    t.act("Play Bone Skewer from hidden");
+    assert!(t.options().iter().any(|x| x.2 == Opt::Pick(other)));
+    run(&mut t, &[other, u], true);
+    assert_eq!((t.at(u), t.g().ctrl(u), t.g().o(u).stunned, zone(&t, s), n - free(&t, 0)), (Some(B1), 1, true, Zone::Hand, 0));
+    let mut t = lab(); t.put(0, "Recruit", B0); t.hidden(0, "Bone Skewer", 0); let u = t.hand(1, "Pit Rookie");
+    let here = bf0(&t); t.act("Play Bone Skewer from hidden"); until(&mut t, &[here], true); run(&mut t, &[], false);
+    assert_eq!(zone(&t, u), Zone::Hand);
+}
+
+#[test] fn conscription() {
+    // You may spend 5 XP. Choose an enemy unit at a BF with 3 [M] or less (any if paid). Take control, exhaust, recall.
+    let mut t = lab(); let small = t.put(1, "Recruit", B0); let big = t.put(1, R, B1); t.hand(0, "Conscription");
+    t.act("Play Conscription"); decline(&mut t);
+    assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(big)));
+    run(&mut t, &[small], true);
+    assert_eq!((t.g().ctrl(small), t.g().o(small).exhausted, t.at(small)), (0, true, Some(BASE0)));
+    let mut t = lab(); t.g.pl[0].xp = 5; let big = t.put(1, R, B1); t.hand(0, "Conscription");
+    t.act("Play Conscription"); decline(&mut t); run(&mut t, &[big], true);
+    assert_eq!((t.g().ctrl(big), t.g().o(big).exhausted, t.at(big), t.g().pl[0].xp), (0, true, Some(BASE0), 0));
+}
+
+#[test] fn heedless_resurrection() {
+    // [Reaction] Additional: kill a friendly unit. Play a unit from trash with no more Energy and no more Power, ignoring cost.
+    let mut t = lab(); t.hand(0, "Heedless Resurrection"); assert!(!t.can("Play Heedless Resurrection"));
+    let mut t = lab(); let k = t.base(0, "Pit Rookie"); let cheap = t.trash(0, "Pit Rookie"); let big = t.trash(0, R);
+    t.hand(0, "Heedless Resurrection"); t.act("Play Heedless Resurrection");
+    // the only friendly unit is auto-killed as the additional cost; then choose from trash
+    assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(big)));
+    run(&mut t, &[cheap], true);
+    assert!(dead(&t, k)); assert_eq!((t.at(cheap), zone(&t, big)), (Some(BASE0), Zone::Trash));
+}
+
+#[test] fn maduli_the_gatekeeper() {
+    // I can't be readied. [P]: Move me to an occupied enemy BF if my Might > total enemy Might there.
+    let mut t = lab(); t.hand(0, "Maduli the Gatekeeper"); cast(&mut t, "Maduli the Gatekeeper", &[]);
+    let m = find_on(&t, "Maduli the Gatekeeper"); assert!(t.g().o(m).exhausted); assert_eq!(t.m(m), 6);
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[], false); assert!(t.g().o(m).exhausted);
+    let mut t = lab(); let m = t.base(0, "Maduli the Gatekeeper"); t.put(1, "Recruit", B0); t.put(1, R, B1); t.put(1, R, B1);
+    let (bf0, bf1) = (bf0(&t), bf1(&t));
+    act(&mut t, "Maduli the Gatekeeper"); assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(bf1)));
+    run(&mut t, &[bf0], true); assert_eq!(t.at(m), Some(B0));
+}
+
+#[test] fn syndra_transcendent() {
+    // While I'm in a showdown, your spells have [Repeat] [2][P].
+    let mut t = lab(); let s = t.base(0, "Syndra, Transcendent"); let u = t.base(0, R); t.put(1, "Recruit", B0);
+    t.hand(0, "Punch First"); t.mv(s, B0); if t.can("Done") { t.act("Done"); } when(&mut t, "Play Punch First");
+    assert_eq!(t.kind(), Some(Dk::PayOptional)); t.act("Yes"); decline(&mut t); run(&mut t, &[u, u], true);
+    assert_eq!(t.m(u), 15); // +5 twice
+    let mut t = lab(); let u = t.base(0, R); t.hand(0, "Punch First");
+    t.act("Play Punch First"); assert_ne!(t.kind(), Some(Dk::PayOptional)); run(&mut t, &[u], true); assert_eq!(t.m(u), 10);
+}
+
+#[test] fn cursed_sarcophagus() {
+    // When you play this, banish all units from your trash. [E]: Play a unit banished with this.
+    let mut t = lab(); let u = t.trash(0, "Pit Rookie"); let v = t.trash(0, R); let s = t.trash(0, "Stupefy");
+    t.hand(0, "Cursed Sarcophagus"); cast(&mut t, "Cursed Sarcophagus", &[]);
+    let g = find_on(&t, "Cursed Sarcophagus");
+    assert_eq!((zone(&t, u), zone(&t, v), zone(&t, s)), (Zone::Banish, Zone::Banish, Zone::Trash));
+    act(&mut t, "Cursed Sarcophagus"); run(&mut t, &[u], true);
+    assert_eq!(t.at(u), Some(BASE0)); assert!(t.g().o(g).exhausted); assert_eq!(zone(&t, v), Zone::Banish);
+}
+
+#[test] fn diana_no_longer_human() {
+    // [Ambush] When you play a spell, give me +2 [M] this turn.
+    let mut t = lab(); let d = t.base(0, "Diana, No Longer Human"); assert!(kw(&t.g, d, Kw::Ambush) > 0); assert_eq!(t.m(d), 3);
+    t.hand(0, "Cleave"); cast(&mut t, "Cleave", &[d]); assert_eq!(t.m(d), 5);
+    pass_turn(&mut t, &[], false); assert_eq!(t.m(d), 3);
+    let mut t = lab(); let a = t.base(0, R); t.put(1, "Recruit", B0); t.hand(0, "Diana, No Longer Human");
+    t.mv(a, B0); if t.can("Done") { t.act("Done"); } play_at(&mut t, "Diana, No Longer Human", B0, &[]);
+    assert_eq!(t.at(find_on(&t, "Diana, No Longer Human")), Some(B0));
+}
+
+#[test] fn bandle_soldier() {
+    // [Level 3][>] I enter ready.
+    let mut t = lab(); t.hand(0, "Bandle Soldier"); cast(&mut t, "Bandle Soldier", &[]);
+    let u = find_on(&t, "Bandle Soldier"); assert!(t.g().o(u).exhausted); assert_eq!(t.m(u), 5);
+    let mut t = lab(); t.g.pl[0].xp = 3; t.hand(0, "Bandle Soldier"); cast(&mut t, "Bandle Soldier", &[]);
+    let u = find_on(&t, "Bandle Soldier"); assert!(!t.g().o(u).exhausted);
+}
+
+#[test] fn black_rose_dignitary() {
+    // [Assault] [Deathknell][>] Channel 1 rune exhausted.
+    let mut t = lab(); let d = t.base(0, "Black Rose Dignitary"); assert_eq!((t.m(d), kw(&t.g, d, Kw::Assault)), (2, 1));
+    let e = t.put(1, "Pit Rookie", B0); t.mv(d, B0); run(&mut t, &[], false);
+    assert!(!dead(&t, d) && dead(&t, e)); // Assault: 3 vs 2, Dignitary lives
+    let mut t = lab(); let d = t.put(1, "Black Rose Dignitary", B0); t.hand(0, "Hextech Ray");
+    let r = t.g().pl[1].runes.len(); let f = free(&t, 1); cast(&mut t, "Hextech Ray", &[d]);
+    assert!(dead(&t, d)); assert_eq!((t.g().pl[1].runes.len(), free(&t, 1)), (r + 1, f));
+}
+
+#[test] fn crimson_pigeons() {
+    // I have +2 [M] while I'm attacking with another unit.
+    let mut t = lab(); let p = t.base(0, "Crimson Pigeons"); t.put(1, "Recruit", B0);
+    t.mv(p, B0); assert_eq!(t.m(p), 3); run(&mut t, &[], false);
+    let mut t = lab(); let p = t.base(0, "Crimson Pigeons"); let a = t.base(0, R); t.put(1, "Recruit", B0);
+    t.mv(p, B0); t.pick(a); assert_eq!(t.m(p), 5); run(&mut t, &[], false);
+}
+
+#[test] fn heroic_charge() {
+    // [Action] Give a friendly unit +1 [M] this turn and [Stun] an enemy unit at its location.
+    let mut t = lab(); let u = t.base(0, R); t.hand(0, "Heroic Charge");
+    assert!(!t.can("Play Heroic Charge")); let _ = u;
+    let mut t = lab(); let u = t.put(0, "Recruit", B0); let e = t.put(1, R, B0); let away = t.put(1, "Recruit", B1);
+    t.hand(0, "Heroic Charge"); t.act("Play Heroic Charge"); run(&mut t, &[u, e], true);
+    assert!(!t.g().o(away).stunned); assert!(t.g().o(e).stunned); // Ram survives combat, so stun remains
+    let mut t = lab(); let u = t.put(0, R, B0); t.put(1, "Recruit", B0);
+    t.hand(0, "Heroic Charge"); t.act("Play Heroic Charge"); run(&mut t, &[u], true);
+    assert_eq!(t.m(u), 6); pass_turn(&mut t, &[], false); assert_eq!(t.m(u), 5);
+}
+
+#[test] fn loyal_poro() {
+    // [Deathknell][>] If I didn't die alone, draw 1.
+    let mut t = lab(); let u = t.put(1, "Loyal Poro", B0); t.hand(0, "Hextech Ray");
+    cast(&mut t, "Hextech Ray", &[u]); assert!(dead(&t, u)); assert_eq!(t.hand_n(1), 0);
+    let mut t = lab(); let u = t.put(1, "Loyal Poro", B0); t.put(1, "Recruit", B0); t.hand(0, "Hextech Ray");
+    cast(&mut t, "Hextech Ray", &[u]); assert!(dead(&t, u)); assert_eq!(t.hand_n(1), 1);
+}
+
+#[test] fn scrutinizing_sergeant() {
+    // When you play me, gain 1 XP for each friendly unit.
+    let mut t = lab(); t.hand(0, "Scrutinizing Sergeant"); cast(&mut t, "Scrutinizing Sergeant", &[]);
+    assert_eq!(t.g().pl[0].xp, 1);
+    let mut t = lab(); t.base(0, R); t.hand(0, "Scrutinizing Sergeant"); cast(&mut t, "Scrutinizing Sergeant", &[]);
+    assert_eq!(t.g().pl[0].xp, 2);
+}
+
+#[test] fn soul_harvest() {
+    // Kill a unit at a battlefield with 3 [M] or less.
+    let mut t = lab(); let small = t.put(1, "Pit Rookie", B0); let big = t.put(1, R, B1); let home = t.base(1, "Recruit");
+    t.hand(0, "Soul Harvest"); t.act("Play Soul Harvest");
+    assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(big) || x.2 == Opt::Pick(home)));
+    run(&mut t, &[small], true); assert!(dead(&t, small));
+}
+
+#[test] fn ultrasoft_poro() {
+    // [E]: Play two 1 [M] Bird unit tokens with [Deflect]. Use this ability only while I'm at a battlefield.
+    let mut t = lab(); let p = t.base(0, "Ultrasoft Poro"); assert_eq!(t.m(p), 5);
+    assert!(!t.options().iter().any(|x| x.1.starts_with("Ultrasoft Poro")));
+    let mut t = lab(); let p = t.put(0, "Ultrasoft Poro", B0); act(&mut t, "Ultrasoft Poro"); run(&mut t, &[], true);
+    assert!(t.g().o(p).exhausted); assert_eq!(count(&t, 0, "Bird"), 2);
+    for o in t.g().units().filter(|&o| t.g().c(o).name == "Bird") {
+        assert_eq!((t.m(o), kw(t.g(), o, Kw::Deflect), t.g().o(o).exhausted), (1, 1, true));
+    }
+}
+
+#[test] fn divining_shells() {
+    // [Vision] [Action][>] Kill this, [E]: Give a unit +2 [M] this turn.
+    let mut t = lab(); let top = t.deck(0, "Salvage"); t.hand(0, "Divining Shells");
+    t.act("Play Divining Shells"); assert_eq!(t.kind(), Some(Dk::ChooseCard)); // Vision: Predict 1
+    run(&mut t, &[top], true);
+    assert!(t.g().pl[0].deck.contains(&top)); assert_ne!(t.g().pl[0].deck.last().copied(), Some(top)); // recycled to the bottom
+    let mut t = lab(); let g = t.base(0, "Divining Shells"); let u = t.base(0, R); t.put(1, "Recruit", B0);
+    t.mv(u, B0); if t.can("Done") { t.act("Done"); } act(&mut t, "Divining Shells"); run(&mut t, &[u], true);
+    assert!(dead(&t, g)); assert_eq!(t.m(u), 7);
+    pass_turn(&mut t, &[], false); assert_eq!(t.m(u), 5);
+}
+
+#[test] fn enthralling_protector() {
+    // [Hunt] Spend 2 XP: [Buff] me.
+    let mut t = lab(); let u = t.base(0, "Enthralling Protector"); assert!(kw(&t.g, u, Kw::Hunt) > 0);
+    t.mv(u, B0); run(&mut t, &[], true); assert_eq!(t.g().pl[0].xp, 1);
+    let mut t = lab(); t.g.pl[0].xp = 2; let u = t.base(0, "Enthralling Protector");
+    act(&mut t, "Enthralling Protector"); run(&mut t, &[], true);
+    assert_eq!((t.g().o(u).buffs, t.m(u), t.g().pl[0].xp), (1, 3, 0));
+    assert!(!t.options().iter().any(|x| x.1.starts_with("Enthralling Protector")));
+}
+
+#[test] fn mageseeker_investigator() {
+    // Opponents must pay [A] for each unit beyond the first to move multiple units to my battlefield at the same time.
+    let mut t = lab(); t.put(0, "Mageseeker Investigator", B0);
+    let a = t.base(1, R); let b = t.base(1, "Recruit");
+    pass_turn(&mut t, &[], false); let r = t.g().pl[1].runes.len(); t.mv(a, B0);
+    assert!(t.options().iter().any(|x| x.2 == Opt::Pick(b)));
+    t.pick(b); run(&mut t, &[], false);
+    assert_eq!((t.at(a), t.at(b), t.g().pl[1].runes.len()), (Some(B0), Some(B0), r - 1));
+    let mut t = lab(); t.put(0, "Mageseeker Investigator", B1);
+    let a = t.base(1, R); let b = t.base(1, "Recruit");
+    pass_turn(&mut t, &[], false); let r = t.g().pl[1].runes.len(); t.mv(a, B0); t.pick(b); run(&mut t, &[], false);
+    assert_eq!(t.g().pl[1].runes.len(), r); // tax is only for moving to *his* battlefield
+}
+
+#[test] fn safety_inspector() {
+    // You may spend 3 XP. When you play me, each player must kill one of their units. If you paid, you don't.
+    let mut t = lab(); let mine = t.base(0, "Recruit"); let theirs = t.base(1, "Recruit"); t.hand(0, "Safety Inspector");
+    t.act("Play Safety Inspector"); decline(&mut t); run(&mut t, &[mine, theirs], true);
+    assert!(dead(&t, mine) && dead(&t, theirs)); assert!(!dead(&t, find_on(&t, "Safety Inspector")));
+    let mut t = lab(); t.g.pl[0].xp = 3; let mine = t.base(0, "Recruit"); let theirs = t.base(1, "Recruit"); t.hand(0, "Safety Inspector");
+    t.act("Play Safety Inspector"); t.act("Yes"); decline(&mut t); run(&mut t, &[theirs], true);
+    assert!(!dead(&t, mine) && dead(&t, theirs) && t.g().pl[0].xp == 0);
+}
+
+#[test] fn shadows_call() {
+    // Choose a friendly unit without [Temporary]. Give it [Temporary]. Draw 2.
+    let mut t = lab(); let u = t.base(0, R); let s = t.base(0, "Sprite"); t.hand(0, "Shadow's Call");
+    for _ in 0..3 { t.deck(0, "Stupefy"); }
+    t.act("Play Shadow's Call"); assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(s)));
+    run(&mut t, &[u], true); assert!(kw(t.g(), u, Kw::Temporary) > 0); assert_eq!(t.hand_n(0), 2);
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[], false); assert!(dead(&t, u));
+}
+
+#[test] fn stalking_wolf() {
+    // Additional: kill a Bird, Cat, Dog, or Poro you control. You may [Ambush] me to its battlefield even without other units there.
+    let mut t = lab(); t.hand(0, "Stalking Wolf"); assert!(!t.can("Play Stalking Wolf"));
+    let mut t = lab(); let a = t.put(0, "Bird", B0); t.hand(0, "Stalking Wolf");
+    play_at(&mut t, "Stalking Wolf", B0, &[a]);
+    assert!(dead(&t, a)); let w = find_on(&t, "Stalking Wolf"); assert_eq!(t.at(w), Some(B0));
+    assert!(kw(t.g(), w, Kw::Ambush) > 0); assert_eq!(t.m(w), 6);
+}
+
+#[test] fn starhound() {
+    // When you play me, return a Bird, Cat, Dog, or Poro from your trash to your hand.
+    let mut t = lab(); let a = t.trash(0, "Sinister Poro"); let b = t.trash(0, R); t.hand(0, "Starhound");
+    t.act("Play Starhound"); until(&mut t, &[], true);
+    assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(b)));
+    run(&mut t, &[a], true); assert_eq!((zone(&t, a), zone(&t, b)), (Zone::Hand, Zone::Trash));
+}
+
+#[test] fn undying_loyalty() {
+    // This costs [2] less if you choose a Bird, Cat, Dog, or Poro. Play a unit with cost no more than [2] and no more than [A] from your trash, ignoring its cost.
+    let mut t = lab(); let ram = t.trash(0, R); let rook = t.trash(0, "Pit Rookie"); t.hand(0, "Undying Loyalty");
+    let n = free(&t, 0); t.act("Play Undying Loyalty"); assert!(!t.options().iter().any(|x| x.2 == Opt::Pick(ram)));
+    run(&mut t, &[rook], true);
+    assert_eq!(t.at(rook), Some(BASE0)); assert_eq!(n - free(&t, 0), 2); // 2 energy; Order pip recycles a rune already counted
+    let mut t = lab(); let poro = t.trash(0, "Sinister Poro"); t.hand(0, "Undying Loyalty");
+    let n = free(&t, 0); cast(&mut t, "Undying Loyalty", &[poro]);
+    assert_eq!(t.at(poro), Some(BASE0)); assert_eq!(n - free(&t, 0), 1); // [2] less: only the Order pip is recycled
+}
+
+#[test] fn galio_indefatigable() {
+    // [Deflect] [Tank] I don't deal combat damage.
+    let mut t = lab(); let g = t.base(0, "Galio, Indefatigable");
+    assert_eq!((t.m(g), kw(&t.g, g, Kw::Deflect), kw(&t.g, g, Kw::Tank)), (6, 1, 1));
+    let d = t.put(1, "Recruit", B0); t.mv(g, B0); run(&mut t, &[], false);
+    assert!(!dead(&t, d) && !dead(&t, g)); // Galio deals no combat damage
+    let mut t = lab(); let r = t.put(0, "Recruit", B0); let g = t.put(0, "Galio, Indefatigable", B0);
+    let a = t.base(1, "Pit Rookie"); pass_turn(&mut t, &[], false); t.mv(a, B0); run(&mut t, &[], false);
+    assert!(!dead(&t, r) && !dead(&t, g)); // Tank takes the 2 before Recruit
+    let mut t = lab(); let g = t.base(1, "Galio, Indefatigable"); t.hand(0, "Stupefy");
+    let n = free(&t, 0); cast(&mut t, "Stupefy", &[g]); assert_eq!(n - free(&t, 0), 1); // 1 energy; Deflect [A] recycles a rune already counted
+}
+
+#[test] fn leblanc_fragmented() {
+    // [Assault] [Deathknell][>] Draw 1. If it's your Beginning Phase, draw 2 instead.
+    let mut t = lab(); let l = t.base(0, "LeBlanc, Fragmented"); assert_eq!((t.m(l), kw(&t.g, l, Kw::Assault)), (3, 1));
+    let e = t.put(1, "Loyal Poro", B0); t.mv(l, B0); run(&mut t, &[], false);
+    assert!(!dead(&t, l) && dead(&t, e)); // Assault: 4 vs 3, LeBlanc lives
+    let mut t = lab(); for _ in 0..4 { t.deck(1, "Stupefy"); } let l = t.put(1, "LeBlanc, Fragmented", B0);
+    t.hand(0, "Hextech Ray"); cast(&mut t, "Hextech Ray", &[l]); assert!(dead(&t, l)); assert_eq!(t.hand_n(1), 1);
+    let mut t = lab(); for _ in 0..4 { t.deck(0, "Stupefy"); } let l = t.base(0, "LeBlanc, Fragmented"); t.hand(0, "Shadow's Call");
+    cast(&mut t, "Shadow's Call", &[l]); let n = t.hand_n(0);
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[], false);
+    assert!(dead(&t, l)); assert_eq!(t.hand_n(0), n + 3); // turn draw 1 + Beginning-phase deathknell 2
+}
+
+#[test] fn shard_of_undoing() {
+    // The first time a friendly unit dies during your Beginning Phase each turn, each opponent must kill one of their units.
+    let mut t = lab(); t.base(0, "Shard of Undoing"); let s = t.base(0, "Sprite"); let e = t.base(1, "Recruit"); let f = t.base(1, "Pit Rookie");
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[e], true);
+    assert!(dead(&t, s) && dead(&t, e) && !dead(&t, f));
+    let mut t = lab(); t.base(0, "Shard of Undoing"); t.base(0, "Sprite"); t.base(0, "Sprite"); let e = t.base(1, "Recruit"); let f = t.base(1, "Pit Rookie");
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[e], true);
+    assert!(dead(&t, e) && !dead(&t, f)); // once per turn
+}
+
