@@ -1,3 +1,4 @@
+import { FOCUS } from "./focus.ts";
 import { domainIcon } from "./icons.ts";
 import { termsIn } from "./glossary.ts";
 import { cap, cardText, costHtml, costWords, esc, powerIcon, type CostNow } from "./text.ts";
@@ -25,10 +26,22 @@ export const def = (cat: Catalog, id: string): CardDef => cat.get(id) ?? unknown
 function sized(url: string, w: number): string {
   return url.includes("cmsassets.rgpub.io") ? `${url.split("?")[0]}?auto=format&fit=max&q=80&w=${w}` : url;
 }
-/** Where the painting lies on an upright card, as x, y, width, height. Frame, cost, Might, type tag and rules text stay outside. */
 const CARD = [744, 1039] as const;
 const WIDE = [1039, 744] as const;
-const PAINTING = { battlefield: "47 153 945 338", legend: "149 21 491 624", other: "141 52 417 478" };
+/** The part of an upright card to show, as an SVG viewBox. Frame, cost, Might, type tag and rules text stay outside. */
+const FIELD = "47 153 945 338";
+const LEGEND = "149 21 491 624";
+const VEX = "149 130 491 535"; // UNL-193: a large hat, with the face far down.
+const between = (lo: number, v: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+/** A portrait window around the card's focus point, moved as little as needed to stay inside the painting. */
+function portrait(c: CardDef): string {
+  const [w, h] = [417, 340];
+  const [fx, fy] = FOCUS[c.id] ?? (c.type === "gear" ? [354, 300] : [350, 222]);
+  const x = between(45, fx - w / 2, 700 - w);
+  // Cost and Might sit in the upper corners, so a window that reaches under them has to start lower.
+  const top = x < 138 || x + w > 560 ? 130 : 52;
+  return `${x} ${between(top, fy - h / 2, 535 - h)} ${w} ${h}`;
+}
 /** Some battlefield files are stored as an upright sheet, with the card lying on its left side. */
 const sideways = (c: CardDef): boolean => c.type === "battlefield" && /-744x1039\.\w+(\?|$)/.test(c.image ?? "");
 
@@ -41,15 +54,16 @@ function picture(c: CardDef, mode: "crop" | "full", w: number, viewBox: string, 
 export function art(c: CardDef, ui: { showArt: boolean }, mode: "crop" | "full", w = 360): string {
   if (!c.image || !ui.showArt || failedArt.has(c.id)) return "";
   if (mode === "crop") {
-    const area = c.type === "battlefield" || c.type === "legend" ? PAINTING[c.type] : PAINTING.other;
-    return picture(c, mode, w, area, c.type === "battlefield" ? "xMidYMid slice" : "xMidYMin slice");
+    if (c.type === "battlefield") return picture(c, mode, w, FIELD, "xMidYMid slice");
+    if (c.type === "legend") return picture(c, mode, w, c.id === "UNL-193" ? VEX : LEGEND, "xMidYMin slice");
+    return picture(c, mode, w, portrait(c), "xMidYMid slice");
   }
   if (sideways(c)) return picture(c, mode, w, `0 0 ${WIDE.join(" ")}`, "xMidYMid meet");
   return `<img class="art art-${mode}" src="${esc(sized(c.image, w))}" alt="" decoding="async" draggable="false" data-art="${esc(c.id)}">`;
 }
 /** The picture slot of a portrait: a domain sign, and the painting over it once it has loaded. */
 const pic = (c: CardDef, ui: { showArt: boolean }): string =>
-  `<span class="pic"><span class="sigil">${c.domains.slice(0, 1).map(domainIcon).join("")}</span>${art(c, ui, "crop")}</span>`;
+  `<span class="pic"><span class="sigil">${c.domains.length ? domainIcon(c.domains[0]!) : `<b>${esc(c.name.charAt(0))}</b>`}</span>${art(c, ui, "crop")}</span>`;
 export const domClass = (c: CardDef): string => (c.domains.length ? `d-${c.domains[0]}` : "d-none");
 const who = (view: GameView, s: Seat): "you" | "opp" => (s === view.seat ? "you" : "opp");
 const stateClass = (uid: string, ui: UiState): string =>
