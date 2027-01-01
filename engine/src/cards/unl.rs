@@ -52,7 +52,7 @@ pub fn add(m: &mut Map) {
         "Allay, Eager Admirer" => s().stat(|g, m, o, c| if o != m && g.at_bf(m) && g.friends(m, o) && g.loc(m) == g.loc(o) { c.kw[Kw::Deflect as usize] += 1 }),
         "Enthusiastic Promoter" => s().a(on(hold()).run(|g, i| { let l = g.here(i); for o in g.units_at(l).collect::<Vec<_>>() { g.buff(o); } Ok(()) })),
         "Flurry of Feathers" => sp_modes(1, vec![mode("Counter a spell", vec![spell()], counters()), mode("Play four 1 Might Birds with Deflect", vec![], |g, i| { for _ in 0..4 { g.token_i(i, db().tok.bird, false)?; } Ok(()) })]),
-        "Forgotten Signpost" => s().a(action().t(fu().f(|g, i, o| g.my_units(i.p).any(|x| x != o && !g.o(x).exhausted && g.loc(x) != g.loc(o)))).x(X::ExhOther).exh().text("Exhaust a unit to move another one to it").run(|g, i| { if let (Some(o), Some(&x)) = (i.a(), i.given.first()) { let l = g.loc(x); if g.on_board(x) { g.go(o, l, i.p)?; } } Ok(()) })),
+        "Forgotten Signpost" => s().a(action().t(fu().f(|g, i, o| g.my_units(i.p).any(|x| x != o && g.loc(x) != g.loc(o)))).x(X::ExhOther).exh().text("Exhaust a unit to move another one to it").run(|g, i| { if let (Some(o), Some(&x)) = (i.a(), i.given.first()) { let l = g.loc(x); if g.on_board(x) { g.go(o, l, i.p)?; } } Ok(()) })),
         "Friendship" => sp(vec![u()], |g, i| { let n = g.tags4(i.p); gives(n)(g, i) }),
         "Mosstomper" => lvl(3, |c| { c.might += 1; c.kw[Kw::Deflect as usize] += 1 }),
         "Trevor Snoozebottom" => s().a(on(hold()).run(|g, i| { let l = g.here(i); g.token(i.p, db().tok.sprite, l, true)?; Ok(()) })),
