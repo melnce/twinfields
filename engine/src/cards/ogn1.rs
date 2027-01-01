@@ -47,7 +47,7 @@ pub fn add(m: &mut Map) {
         "Rune Prison" => sp(vec![u()], stuns()),
         "Solari Shieldbearer" => s().a(on(play_me()).t(u()).run(stuns())),
         "Stand United" => sp(vec![fu()], |g, i| { buffs()(g, i)?; g.add_pm(i.p, Pm::BuffsBig); Ok(()) }),
-        "Wielder of Water" => s().me(|g, m, c| if g.o(m).role == 1 && g.alone(m) { c.might += 2 }),
+        "Wielder of Water" => s().me(|g, m, c| if g.o(m).role != 0 && g.alone(m) { c.might += 2 }),
         "Adaptatron" => s().a(on(conquer()).may().t(gear()).text("Kill a gear to buff Adaptatron?").run(|g, i| { if let Some(o) = i.a() { if !g.kill_r(&[o], i.p as u8)?.is_empty() { if let Some(m) = g.me(i) { g.buff(m); } } } Ok(()) })),
         "Block" => sp(vec![u()], |g, i| { if let Some(o) = i.a() { g.give_kw(o, Kw::Shield, 3); g.give_kw(o, Kw::Tank, 1) } Ok(()) }),
         "Eclipse Herald" => s().a(on(you_stun()).run(|g, i| { if let Some(o) = g.me(i) { g.ready(o); g.give(o, 1) } Ok(()) })),

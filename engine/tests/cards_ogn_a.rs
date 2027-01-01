@@ -254,7 +254,7 @@ const R: &str = "Battering Ram"; // 5 Might, no abilities
     assert_eq!(t.kind(), Some(Dk::Focus)); assert_eq!(t.m(w), 2);
     let mut t = lab(); let w = t.put(0, "Wielder of Water", B0); let e = t.base(1, R); t.hand(1, "Cleave");
     pass_turn(&mut t, &[], false); t.mv(e, B0); while matches!(t.kind(), Some(Dk::Priority)) { t.act("Pass"); }
-    assert_eq!(t.kind(), Some(Dk::Focus)); assert_eq!(t.m(w), 2);
+    assert_eq!(t.kind(), Some(Dk::Focus)); assert_eq!(t.m(w), 4);
 }
 
 #[test] fn block() {
