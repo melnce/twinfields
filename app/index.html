@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#aebbb6" />
+    <meta name="robots" content="noindex" />
+    <title>Twinfields</title>
+  </head>
+  <body>
+    <section id="start" hidden></section>
+    <main id="game" hidden>
+      <header id="bar">
+        <div id="phase"></div>
+        <button type="button" data-ui="log" id="last-btn" title="Show everything that happened"><span id="last"></span></button>
+        <button type="button" data-ui="undo" id="undo">Undo</button>
+        <button type="button" data-ui="help">Rules<span class="long"> for LoR players</span></button>
+        <button type="button" data-ui="menu">Leave</button>
+      </header>
+      <div id="table"></div>
+      <div id="spine">
+        <div id="their-score"></div>
+        <div id="talk">
+          <div id="say"><div id="chain"></div>
+          <div id="guide" aria-live="polite"></div>
+          <div id="options"></div><div id="recap"></div></div>
+          <div id="primary"></div>
+        </div>
+        <div id="your-score"></div>
+      </div>
+      <aside id="drawer" hidden><header><h2>What happened</h2><button type="button" data-ui="copy" title="Copies the whole game, to report something that looked wrong">Copy game</button><button type="button" data-ui="log">Close</button></header><ol id="log"></ol></aside>
+    </main>
+    <div id="overlay" hidden></div>
+    <button type="button" class="act" id="unpeek" data-ui="peek" hidden>Back to choosing</button>
+    <div id="shown" aria-live="polite" hidden></div>
+    <dialog id="dialog"></dialog>
+    <div id="tip" role="tooltip" hidden></div>
+    <p id="error" role="alert" hidden></p>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

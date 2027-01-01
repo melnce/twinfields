@@ -1,0 +1,141 @@
+//! Simple bots: random, greedy (one-ply evaluation) and search (sampled look-ahead).
+use crate::{db::*, g::*, game::*};
+
+pub struct Bot { pub kind: u8, pub rng: u64, pub iters: u32 }
+impl Bot {
+    pub fn new(kind: &str, seed: u64) -> Bot { let (k, n) = kind.split_once(':').unwrap_or((kind, "")); Bot { kind: match k { "random" => 0, "greedy" => 1, _ => 2 }, rng: seed.wrapping_mul(0x9E3779B97F4A7C15) | 1, iters: n.parse().unwrap_or(60) } }
+    fn rand(&mut self, n: usize) -> usize { let mut x = self.rng; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng = x; ((x.wrapping_mul(0x2545F4914F6CDD1D) >> 33) as usize) % n.max(1) }
+    /// An option id for the open decision.
+    pub fn pick(&mut self, g: &Game) -> u16 {
+        let v = options(g);
+        if v.len() == 1 { return v[0] }
+        match self.kind {
+            0 => v[self.rand(v.len())],
+            1 => greedy(g, &v, 0, self.rand(1 << 16)).0,
+            _ => self.search(g, &v),
+        }
+    }
+    /// Samples what the opponent could hold, plays the best few options out to the end of the next turns, and keeps the best on average.
+    fn search(&mut self, g: &Game, v: &[u16]) -> u16 {
+        let p = g.dec().unwrap().p;
+        let mut c: Vec<(f32, u16)> = v.iter().map(|&i| (try_option(g, i, p, 0, 0), i)).collect();
+        c.sort_by(|a, b| b.0.total_cmp(&a.0)); c.truncate(5);
+        if c.len() < 2 || c[0].0 > c[1].0 + 60.0 { return c[0].1 }
+        let mut sum = vec![0f32; c.len()]; let n = (self.iters as usize / c.len()).max(1);
+        for _ in 0..n {
+            let seed = self.rand(1 << 30) as u64;
+            for k in 0..c.len() {
+                let mut s = g.sim(|x| determinize(x, p, seed));
+                if s.apply(c[k].1).is_err() { sum[k] -= 50.0; continue }
+                let stop = s.g.turn + 2; let mut guard = 0;
+                while !s.over() && s.g.turn < stop && guard < 150 { let o = options(&s); let a = if o.len() == 1 { o[0] } else { greedy(&s, &o, 1, self.rand(1 << 16)).0 }; if s.apply(a).is_err() { break } guard += 1 }
+                sum[k] += eval(&s.g, p) + c[k].0 * 0.05;
+            }
+        }
+        c[(0..c.len()).max_by(|&a, &b| sum[a].total_cmp(&sum[b])).unwrap()].1
+    }
+}
+/// Legal options without the ones only a human would want.
+fn options(g: &Game) -> Vec<u16> {
+    let d = g.dec().unwrap();
+    let v: Vec<u16> = d.legal.iter().copied().filter(|&i| !matches!(d.opts[i as usize], Opt::RuneExh(_) | Opt::RuneRec(_) | Opt::Cancel)).collect();
+    if v.is_empty() { vec![d.legal[0]] } else { v }
+}
+/// Redeals everything player `p` can't see.
+pub fn determinize(g: &mut G, p: P, seed: u64) {
+    g.rng = seed.wrapping_mul(0x9E3779B97F4A7C15) | 1;
+    for q in 0..2 {
+        let mut v: Vec<O> = g.pl[q].deck.clone(); if q != p { v.extend(&g.pl[q].hand); for b in &g.bfs { v.extend(b.face.iter().filter(|&&o| g.o(o).owner as P == q)) } }
+        let mut c: Vec<(CardId, CardId)> = v.iter().map(|&o| (g.o(o).card, g.o(o).print)).collect();
+        for i in (1..c.len()).rev() { let j = g.rand(i + 1); c.swap(i, j) }
+        // facedown cards must be ones that can be hidden
+        for (k, &o) in v.iter().enumerate() { if g.o(o).zone == Zone::Facedown && card(c[k].0).kw[Kw::Hidden as usize] == 0 { if let Some(j) = (0..c.len()).find(|&j| g.o(v[j]).zone != Zone::Facedown && card(c[j].0).kw[Kw::Hidden as usize] > 0) { c.swap(k, j) } } }
+        for (k, &o) in v.iter().enumerate() { let x = g.om(o); x.card = c[k].0; x.print = c[k].1 }
+        let mut r: Vec<O> = std::mem::take(&mut g.pl[q].rdeck); g.shuffle(&mut r); g.pl[q].rdeck = r;
+    }
+}
+fn resting(g: &G) -> bool { g.chain.is_empty() && g.show.is_none() && matches!(g.dec.as_ref().map(|d| d.kind), Some(Dk::Main) | None) }
+/// Value of an option: play it, answer what follows sensibly, look at the result.
+fn try_option(g: &Game, id: u16, p: P, depth: u8, salt: usize) -> f32 {
+    let d = g.dec().unwrap(); let o = d.opts[id as usize];
+    if matches!(o, Opt::EndTurn) { return eval(&g.g, p) + 0.05 }
+    let mut s = g.sim(|_| {}); if s.apply(id).is_err() { return -1e9 }
+    let mut guard = 0;
+    while !s.over() && !resting(&s.g) && guard < 60 {
+        guard += 1; let v = options(&s); let d = s.dec().unwrap();
+        let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) { v[0] } else if depth < 2 && d.p == p { greedy(&s, &v, depth + 1, salt).0 } else if depth < 1 { greedy(&s, &v, depth + 1, salt).0 } else { v[salt % v.len().min(4)] };
+        if s.apply(a).is_err() { return -1e9 }
+    }
+    let mut e = eval(&s.g, p);
+    // what it cost only shows in the cards and runes left, so break ties towards keeping options
+    if matches!(o, Opt::Pass | Opt::No | Opt::Done) { e += 0.1 }
+    e
+}
+fn greedy(g: &Game, v: &[u16], depth: u8, salt: usize) -> (u16, f32) {
+    let p = g.dec().unwrap().p; let lim = match depth { 0 => 60, 1 => 10, _ => 4 };
+    let mut best = (v[0], -1e9f32);
+    for (k, &i) in v.iter().enumerate() {
+        if k >= lim { break }
+        let e = try_option(g, i, p, depth, salt) + ((salt.wrapping_mul(31).wrapping_add(k * 7919)) % 97) as f32 * 1e-4;
+        if e > best.1 { best = (i, e) }
+    }
+    best
+}
+/// Might without boosts that end this turn.
+fn lasting(g: &G, o: O) -> i16 { let ep = g.o(o).ep; let t: i16 = g.mods.iter().filter(|m| m.o == o && m.ep == ep && m.d == Dur::Turn).map(|m| if let M::Might(n) = m.m { n } else { 0 }).sum(); (g.might_raw(o) - t).max(0) }
+/// How good the state looks for `p`. About one point of value per point of Might on the board.
+pub fn eval(g: &G, p: P) -> f32 {
+    if let Some(w) = g.winner { return if w == p { 1e4 } else { -1e4 } }
+    let mut r = 0.0;
+    for q in 0..2 {
+        let x = &g.pl[q]; let mut v = 0.0; let goal = g.victory();
+        for k in 0..x.score { v += 7.0 + 9.0 * (k as f32 / goal as f32) }
+        v += (x.hand.len().min(8) as f32) * 2.2 + x.champ.is_some() as i32 as f32 * 2.0 + x.runes.len() as f32 * 1.3 + x.xp.min(10) as f32 * 0.3;
+        for o in g.my_units(q) {
+            let m = lasting(g, o) as f32; let b = g.o(o);
+            v += 1.2 + m * 1.05 + if g.c(o).s.abs.is_empty() { 0.0 } else { 0.5 } - if b.exhausted && g.active != q { 0.5 } else { 0.0 } - if b.stunned { m * 0.3 } else { 0.0 } + (g.kw(o, Kw::Tank) + g.kw(o, Kw::Deflect) + g.kw(o, Kw::Ganking)) as f32 * 0.3;
+            if g.kw(o, Kw::Temporary) > 0 { v -= 1.0 + m * 0.6 }
+        }
+        for o in g.gears() { if g.ctrl(o) == q { v += if g.o(o).host != NO { 1.0 } else { 0.8 + g.c(o).cost.e as f32 * 0.5 } } }
+        for b in &g.bfs {
+            let l = g.loc(b.o);
+            if b.ctrl as P == q {
+                let mine: i16 = g.my_at(q, l).map(|o| lasting(g, o) + g.kw(o, Kw::Shield)).sum();
+                // who could come and take it before it scores again
+                let threat: i16 = g.my_units(1 - q).filter(|&o| g.loc(o) != l && (matches!(g.loc(o), Loc::Base(_)) || g.kw(o, Kw::Ganking) > 0) && (!g.o(o).exhausted || g.active == q)).map(|o| lasting(g, o) + g.kw(o, Kw::Assault)).sum();
+                let urgency = 1.0 + x.score as f32 * 0.12;
+                v += urgency * if mine as f32 >= threat as f32 * 1.0 { 8.5 } else { 3.0 + 4.0 * mine as f32 / threat.max(1) as f32 };
+            }
+            v += b.face.iter().filter(|&&o| g.ctrl(o) == q).count() as f32 * 2.6;
+        }
+        r += if q == p { v } else { -v };
+    }
+    r
+}
+
+pub fn zone(z: Zone) -> &'static str { match z { Zone::Deck => "deck", Zone::Hand => "hand", Zone::Trash => "trash", Zone::Banish => "banished", Zone::RuneDeck => "runeDeck", Zone::Champion => "champion", Zone::Board => "board", Zone::Chain => "chain", Zone::Facedown => "hidden", Zone::Legend => "legend", Zone::Field => "battlefield", Zone::Gone => "none" } }
+pub fn loc(l: Loc) -> String { match l { Loc::Base(p) => format!("base{p}"), Loc::Bf(b) => format!("bf{b}"), Loc::None => "".into() } }
+pub fn name(g: &G, o: O) -> String {
+    if o == NO { return String::new() } if o >= PLAYER0 { return format!("player {}", o - PLAYER0 + 1) }
+    if let Some(i) = g.chain_by(o) { return card(i.card).name.trim_start_matches('*').to_string() + if i.kind == IK::Spell { "" } else { " ability" } }
+    if g.real(o) { g.c(o).name.clone() } else { String::new() }
+}
+fn place(g: &G, l: Loc) -> String { match l { Loc::Base(_) => "base".into(), Loc::Bf(b) => g.c(g.bfs[b as usize].o).name.clone(), Loc::None => "".into() } }
+pub fn label(g: &G, o: Opt) -> String {
+    match o {
+        Opt::Pass => "Pass".into(), Opt::EndTurn => "End turn".into(), Opt::Play(o) | Opt::FromTrash(o) | Opt::Flow(o) => format!("Play {}", name(g, o)), Opt::Hidden(o) => format!("Play {} from hidden", name(g, o)),
+        Opt::Hide(o, b) => format!("Hide {} at {}", name(g, o), place(g, Loc::Bf(b))), Opt::Move(o, l) => format!("Move {} to {}", name(g, o), place(g, l)),
+        Opt::Act(me, via, ix) => { let t = ab_text(g, me, via, ix); format!("{}: {t}", name(g, if via == me { me } else { via })) }
+        Opt::RuneExh(o) => format!("Exhaust {}", name(g, o)), Opt::RuneRec(o) => format!("Recycle {}", name(g, o)), Opt::Pick(o) => name(g, o), Opt::At(l) => { let mut s = place(g, l); if let Some(c) = s.get(0..1) { s = c.to_uppercase() + &s[1..] } s }
+        Opt::Yes => "Yes".into(), Opt::No => "No".into(), Opt::Done => "Done".into(), Opt::Cancel => "Cancel".into(), Opt::Num(n) => n.to_string(), Opt::Mode(k) => format!("Option {}", k + 1), Opt::Card(c) => card(c).name.clone(), Opt::Tag(t) => t.to_string(), Opt::Kind(k) => k.to_string(),
+        Opt::Player(p) => format!("Player {}", p + 1), Opt::Text(t) => t.into(),
+    }
+}
+pub fn ab_text(g: &G, me: O, via: O, ix: u8) -> String {
+    if ix == crate::play::KWAB { return "Equip".into() } if ix > crate::play::KWAB { return "Empower".into() }
+    let a = &g.c(via).s.abs[ix as usize]; if !a.text.is_empty() { a.text.into() } else if a.add.is_some() { "Add resources".into() } else { let _ = me; "use ability".into() }
+}
+pub fn line(g: &G, n: &Note) -> String {
+    let nm = if g.real(n.o) { card(n.card).name.clone() } else { String::new() };
+    format!("{:10} P{} {nm} {} {} {} {} {}{}", n.ty, n.p, if n.n != 0 || n.m != 0 { format!("{}/{}", n.n, n.m) } else { "".into() }, if n.from != n.to { format!("{}>{}", zone(n.from), zone(n.to)) } else { "".into() }, if n.lf != n.lt { format!("{}>{}", loc(n.lf), loc(n.lt)) } else { "".into() }, n.s, name(g, n.a), n.list.iter().map(|&o| name(g, o)).collect::<Vec<_>>().join(", "))
+}
