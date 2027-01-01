@@ -3,7 +3,7 @@ import { SCENES, type Scene } from "./mock.ts";
 import { art } from "./render.ts";
 import { cap, costHtml, esc } from "./text.ts";
 import type { CardDef, Catalog, Domain } from "./types.ts";
-import type { DeckList } from "./wasm/riftbound.inline.js";
+import type { DeckList } from "./wasm/engine.js";
 
 export type Deck = DeckList & { id: string };
 export type StartChoice = { decks: [string, string] } | { scene: Scene } | "resume";
