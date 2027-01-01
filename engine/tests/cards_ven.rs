@@ -431,6 +431,8 @@ fn until_label(t: &mut Lab, s: &str) { for _ in 0..12 { if t.can(s) { return } i
     let j = find_on(&t, "Jayce, Brilliant Inventor"); assert!(t.g().o(j).exhausted);
     let mut t = lab(); let u = t.base(0, R); t.g.om(u).exhausted = true; t.base(0, "Jayce, Brilliant Inventor"); t.hand(0, "Pack of Wonders");
     t.act("Play Pack of Wonders"); run(&mut t, &[u], true); assert!(!t.g().o(u).exhausted);
+    let mut t = lab(); let u = t.base(0, R); t.g.om(u).exhausted = true; t.base(0, "Jayce, Brilliant Inventor"); t.hand(0, "Gold");
+    t.act("Play Gold"); run(&mut t, &[], true); assert!(t.g().o(u).exhausted);
     let mut t = lab(); let u = t.base(0, R); t.g.om(u).exhausted = true; t.hand(0, "Jayce, Brilliant Inventor");
     t.act("Play Jayce, Brilliant Inventor"); run(&mut t, &[], false); assert!(t.g().o(u).exhausted);
 }
