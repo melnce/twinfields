@@ -10,7 +10,7 @@ impl Bot {
     pub fn pick(&mut self, g: &Game) -> u16 {
         let v = options(g);
         if v.len() == 1 { return v[0] }
-        W.with(|x| x.set(self.w));
+        W.with(|x| x.set(self.w)); WORK.with(|x| x.set(0));
         match self.kind {
             0 => v[self.rand(v.len())],
             1 => greedy(g, &v, 0, self.rand(1 << 16)).0,
@@ -29,9 +29,9 @@ impl Bot {
             let seed = self.rand(1 << 30) as u64;
             for k in 0..c.len() {
                 let mut s = g.sim(|x| determinize(x, p, seed));
-                if s.apply(c[k].1).is_err() { sum[k] -= 50.0; continue }
+                if step(&mut s, c[k].1).is_err() { sum[k] -= 50.0; continue }
                 let stop = s.g.turn + 2; let mut guard = 0;
-                while !s.over() && s.g.turn < stop && guard < 150 { let o = options(&s); let a = if o.len() == 1 { o[0] } else { greedy(&s, &o, 1, self.rand(1 << 16)).0 }; if s.apply(a).is_err() { break } guard += 1 }
+                while !s.over() && s.g.turn < stop && guard < 150 { let o = options(&s); let a = if o.len() == 1 { o[0] } else { greedy(&s, &o, 1, self.rand(1 << 16)).0 }; if step(&mut s, a).is_err() { break } guard += 1 }
                 sum[k] += eval(&s.g, p) + c[k].0 * 0.05;
             }
         }
@@ -41,7 +41,7 @@ impl Bot {
 impl Bot {
     /// Plans whole turns: a beam of action orders for this turn, and the opponent's likely answer to the best few.
     fn plan(&mut self, g: &Game, v: &[u16]) -> u16 {
-        let p = g.dec().unwrap().p; let salt = self.rand(1 << 16); let seed = self.rng ^ 0x5bd1; WORK.with(|x| x.set(0));
+        let p = g.dec().unwrap().p; let salt = self.rand(1 << 16); let seed = self.rng ^ 0x5bd1;
         if let Some(i) = self.hunt(g, v, p, salt) { return i }
         let main = matches!(g.dec().unwrap().kind, Dk::Main);
         // (value now, first step, state) of every way to stop
@@ -57,10 +57,10 @@ impl Bot {
                 for &i in &o {
                     let Some(x) = s.g.dec.as_ref().and_then(|d| d.opts.get(i as usize)).copied() else { continue };
                     let f = if depth == 0 { i } else { *first };
-                    if matches!(x, Opt::EndTurn) { ends.push((eval(&s.g, p), f, s.sim(|_| {}))); continue }
+                    if matches!(x, Opt::EndTurn) { ends.push((if opt(8) { eval(&s.g, p) } else { at_end(&s.g, p) }, f, s.sim(|_| {}))); continue }
                     let Some(n) = settle(s, i, p, salt, 0) else { continue };
                     let e = eval(&n.g, p);
-                    if n.over() || !main || n.g.active != p { ends.push((e, f, n)) } else { next.push((e, f, n)) }
+                    if n.over() || !main || n.g.active != p { ends.push((if main && !opt(8) { at_end(&n.g, p) } else { e }, f, n)) } else { next.push((e, f, n)) }
                 }
             }
             next.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -89,16 +89,16 @@ impl Bot {
         HUNT.with(|h| h.set(p as u8 + 1)); let r = self.hunt1(g, v, p, salt); HUNT.with(|h| h.set(0)); r
     }
     fn hunt1(&mut self, g: &Game, v: &[u16], p: P, salt: usize) -> Option<u16> {
-        let mut firsts = wins(&g.sim(|x| determinize(x, p, salt as u64)), v, p, salt, 12, 7, 8000);
+        let mut firsts = wins(&g.sim(|x| determinize(x, p, salt as u64)), v, p, salt, 12, 7, 20000);
         firsts.truncate(4); if firsts.is_empty() { return None }
         // the line assumed an opponent who does nothing: does it survive one who answers?
         let n = (self.iters / 4).clamp(2, 6); let seeds: Vec<u64> = (0..n).map(|_| self.rand(1 << 30) as u64).collect(); let mut best = (0, 0);
         for i in firsts {
             let won = seeds.iter().filter(|&&sd| {
-                let mut s = g.sim(|x| determinize(x, p, sd)); if s.apply(i).is_err() { return false } let mut guard = 0;
-                while !s.over() && !resting(&s.g) && guard < 80 { guard += 1; let o = options(&s); let a = if o.len() == 1 { o[0] } else if s.dec().unwrap().p == p { greedy(&s, &o, 1, salt).0 } else { HUNT.with(|h| h.set(0)); let a = greedy(&s, &o, 1, sd as usize & 0xffff).0; HUNT.with(|h| h.set(p as u8 + 1)); a }; if s.apply(a).is_err() { return false } }
+                let mut s = g.sim(|x| determinize(x, p, sd)); if step(&mut s, i).is_err() { return false } let mut guard = 0;
+                while !s.over() && !resting(&s.g) && guard < 80 { guard += 1; let o = options(&s); let a = if o.len() == 1 { o[0] } else if s.dec().unwrap().p == p { greedy(&s, &o, 1, salt).0 } else { HUNT.with(|h| h.set(0)); let a = greedy(&s, &o, 1, sd as usize & 0xffff).0; HUNT.with(|h| h.set(p as u8 + 1)); a }; if step(&mut s, a).is_err() { return false } }
                 if s.over() { return s.g.winner == Some(p) }
-                s.g.active == p && reachable(&s.g, p) && !wins(&s, &options(&s), p, salt, 6, 6, 1500).is_empty()
+                s.g.active == p && reachable(&s.g, p) && !wins(&s, &options(&s), p, salt, 6, 6, 6000).is_empty()
             }).count();
             if won > best.0 { best = (won, i) }
         }
@@ -120,7 +120,7 @@ fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize, m
         for (_, first, s) in &beam {
             let o = if d == 0 { v.to_vec() } else { options(s) };
             for &i in &o {
-                if work() - start > most || work() > 14000 { return won }
+                if work() - start > most || work() > 40000 { return won }
                 let Some(x) = s.g.dec.as_ref().and_then(|d| d.opts.get(i as usize)).copied() else { continue };
                 if matches!(x, Opt::EndTurn) { continue }
                 let f = if d == 0 { i } else { *first }; if won.contains(&f) { continue }
@@ -144,8 +144,7 @@ fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize, m
 fn opt(k: u32) -> bool { W.with(|x| x.get())[23] as u32 & k != 0 }
 /// Takes an option and answers everything that follows until the turn player is free to act. Style 1 moves every unit that can join, 2 moves one alone.
 fn settle(g: &Game, id: u16, p: P, salt: usize, style: u8) -> Option<Game> {
-    WORK.with(|x| x.set(x.get() + 1));
-    let mut s = g.sim(|_| {}); s.auto(if opt(1) { 7 | 8 << (1 - p) } else { 31 }); if s.apply(id).is_err() { return None }
+    let mut s = g.sim(|_| {}); s.auto(if opt(1) { 7 | 8 << (1 - p) } else { 31 }); if step(&mut s, id).is_err() { return None }
     let mut guard = 0;
     while !s.over() && !resting(&s.g) && guard < 80 {
         guard += 1; let v = options(&s); let d = s.dec().unwrap();
@@ -153,7 +152,7 @@ fn settle(g: &Game, id: u16, p: P, salt: usize, style: u8) -> Option<Game> {
         let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) && d.p != p { v[0] }
             else if style > 0 && d.kind == Dk::MoveMore && v.iter().any(done) { *v.iter().find(|o| done(o) == (style == 2)).unwrap() }
             else { quick(&s, &v, salt) };
-        if s.apply(a).is_err() { return None }
+        if step(&mut s, a).is_err() { return None }
     }
     Some(s)
 }
@@ -165,15 +164,26 @@ fn after(g: &Game, p: P, seed: u64) -> f32 {
         if theirs && s.g.active == p && matches!(d.kind, Dk::Main) { break }
         let v = options(&s);
         let a = if s.g.active == p && matches!(d.kind, Dk::Main) { let e = d.opts.iter().position(|o| *o == Opt::EndTurn).unwrap() as u16; if v.contains(&e) { e } else { v[0] } } else if v.len() == 1 { v[0] } else { quick(&s, &v, seed as usize & 0xffff) };
-        if s.apply(a).is_err() { break }
+        if step(&mut s, a).is_err() { break }
     }
     eval(&s.g, p)
 }
 /// Legal options without the ones only a human would want.
 fn options(g: &Game) -> Vec<u16> {
     let d = g.dec().unwrap();
-    let v: Vec<u16> = d.legal.iter().copied().filter(|&i| !matches!(d.opts[i as usize], Opt::RuneExh(_) | Opt::RuneRec(_) | Opt::Cancel)).collect();
+    let mut v: Vec<u16> = d.legal.iter().copied().filter(|&i| !matches!(d.opts[i as usize], Opt::RuneExh(_) | Opt::RuneRec(_) | Opt::Cancel)).collect();
+    // of several identical cards one is enough
+    let mut kept: Vec<Opt> = vec![];
+    v.retain(|&i| { let a = d.opts[i as usize]; let twin = kept.iter().any(|b| match (a, *b) { (Opt::Play(x), Opt::Play(y)) | (Opt::Pick(x), Opt::Pick(y)) => same(&g.g, x, y), (Opt::Move(x, l), Opt::Move(y, m)) => l == m && same(&g.g, x, y), _ => false }); if !twin { kept.push(a) } !twin });
     if v.is_empty() { vec![d.legal[0]] } else { v }
+}
+/// Two copies of a card in the same state, with nothing attached to either, lasting on it or aimed at it.
+fn same(g: &G, a: O, b: O) -> bool {
+    if !g.real(a) || !g.real(b) || g.o(a).card != g.o(b).card { return false }
+    let (x, y) = (g.o(a), g.o(b));
+    let state = |x: &Obj| (x.zone, x.loc, x.owner, x.ctrl, x.exhausted, x.stunned, x.emp, x.buffs, x.damage, x.role, x.moves, x.mem);
+    let plain = |o: O| !g.mods.iter().any(|m| m.o == o) && !g.board.iter().any(|&e| g.o(e).host == o) && !g.chain.iter().any(|i| i.src == o || i.info.o == o || i.t.iter().any(|t| t.o == o));
+    state(x) == state(y) && x.host == NO && y.host == NO && (x.was, x.hurt, x.named, x.unit) == (y.was, y.hurt, y.named, y.unit) && plain(a) && plain(b)
 }
 /// Redeals everything player `p` can't see.
 pub fn determinize(g: &mut G, p: P, seed: u64) {
@@ -193,13 +203,12 @@ fn resting(g: &G) -> bool { g.chain.is_empty() && g.show.is_none() && matches!(g
 fn try_option(g: &Game, id: u16, p: P, depth: u8, salt: usize) -> f32 {
     let d = g.dec().unwrap(); let o = d.opts[id as usize];
     if matches!(o, Opt::EndTurn) { return eval(&g.g, p) + 0.05 }
-    WORK.with(|x| x.set(x.get() + 1));
-    let mut s = g.sim(|_| {}); s.auto(31); if s.apply(id).is_err() { return -1e9 }
+    let mut s = g.sim(|_| {}); s.auto(31); if step(&mut s, id).is_err() { return -1e9 }
     let mut guard = 0;
     while !s.over() && !resting(&s.g) && guard < 60 {
         guard += 1; let v = options(&s); let d = s.dec().unwrap();
         let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) { v[0] } else if depth < 2 && d.p == p { greedy(&s, &v, depth + 1, salt).0 } else if depth < 1 { greedy(&s, &v, depth + 1, salt).0 } else { v[salt % v.len().min(4)] };
-        if s.apply(a).is_err() { return -1e9 }
+        if step(&mut s, a).is_err() { return -1e9 }
     }
     let mut e = eval(&s.g, p);
     // what it cost only shows in the cards and runes left, so break ties towards keeping options
@@ -224,13 +233,24 @@ fn lasting(g: &G, o: O) -> i16 { let ep = g.o(o).ep; let t: i16 = g.mods.iter().
 /// What a position is worth, in units of about one Might on the board. The order matches `eval`.
 pub type Weights = [f32; 28];
 pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 6.0, 7.0];
+/// The same for the end of a turn, to choose between whole turns. Worked out from the results of 5,500 games the bot played against itself (`sim values`), scaled so that a point of Might is a little over 1.
+pub const ENDS: Weights = [1.23, 7.51, 1.39, 4.11, 2.51, 0.71, 0.03, 1.2, 0.96, -3.3, 1.8, 0.0, 0.88, 0.17, 2.43, -2.1, -0.07, 6.4, 0.52, 1.37, 0.64, 0.1, 0.18, 1.0, 1.0, 1.0, 6.0, 7.0];
 // Positions tried since the decision began: bounds the time a decision can take.
 thread_local! { static WORK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) } }
 fn work() -> u32 { WORK.with(|x| x.get()) }
+fn step(s: &mut Game, id: u16) -> Result<(), String> { WORK.with(|x| x.set(x.get() + 1)); s.apply(id) }
 thread_local! { static HUNT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) } }
 thread_local! { static W: std::cell::Cell<Weights> = const { std::cell::Cell::new(WEIGHTS) } }
+/// What each weight is multiplied with in `eval`; weight 11 multiplies 8 to 10, so these follow at the end as extra columns. For working weights out from game results.
+pub fn features(g: &G, p: P) -> Vec<f32> {
+    let keep = W.with(|x| x.get()); let one = |k: usize, u: f32| { let mut w = [0.0; 28]; w[k] = 1.0; w[11] = u; W.with(|x| x.set(w)); eval(g, p) };
+    let zero = one(27, 0.0); let mut v: Vec<f32> = (0..27).map(|k| if k == 11 { 0.0 } else { one(k, 0.0) - zero }).collect();
+    for k in 8..11 { v.push(one(k, 1.0) - zero - v[k]) } v.push(zero); W.with(|x| x.set(keep)); v
+}
 /// How good the state looks for `p`.
 pub fn eval(g: &G, p: P) -> f32 { g.frozen(|g| eval1(g, p)) }
+/// How good it looks for `p` to end the turn here.
+fn at_end(g: &G, p: P) -> f32 { let w = W.with(|x| x.get()); W.with(|x| x.set(ENDS)); let e = eval(g, p); W.with(|x| x.set(w)); e }
 fn eval1(g: &G, p: P) -> f32 {
     if let Some(w) = g.winner { return if w == p { 1e4 } else { -1e4 } }
     let w = W.with(|x| x.get()); let mut r = 0.0;

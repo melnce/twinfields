@@ -182,7 +182,7 @@ Card images, full rules text and printed costs are not repeated in the view. Loo
 
 ## Web worker
 
-The module has no global state besides the wasm instance. In a worker, `load()` again and recreate the game with `rb.replay({seed, decks, first, log})`, or call `botAction` on the main thread. `level: "plan"` (the default) plans whole turns and wins about 7 of 10 games against `"greedy"`, which looks one action ahead and answers in a few milliseconds. `plan` needs about 20 ms on average, but single decisions, mostly when a win is in reach, can take seconds, so a screen should run it in a worker or show that the bot is thinking.
+The module has no global state besides the wasm instance. In a worker, `load()` again and recreate the game with `rb.replay({seed, decks, first, log})`, or call `botAction` on the main thread. `level: "plan"` (the default) plans whole turns and wins about 7 of 10 games against `"greedy"`, which looks one action ahead and answers in a few milliseconds. `plan` needs about 40 ms on average, but single decisions, mostly when a win is in reach, can take a few seconds, so a screen should run it in a worker or show that the bot is thinking.
 
 ## Changes
 

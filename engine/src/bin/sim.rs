@@ -66,6 +66,18 @@ fn fuzz(n: u64, seed: u64, pre: &str) {
     let never: Vec<&str> = (0..db().cards.len()).filter(|&c| { let k = &db().cards[c]; k.supported && !k.token && k.ty != Ty::Rune && k.ty != Ty::Battlefield && (only.is_empty() || only.contains(&(c as u16))) && !k.rest.is_empty() && res.iter().all(|r| r.3[c] == 0) }).map(|c| db().cards[c].name.as_str()).collect();
     println!("never used: {}", never.join(", "));
 }
+/// `sim values <games> <bot> [seed]`: what the board looks like at the end of every turn and whether that player won, one line each.
+fn values(n: u64, a: &str, seed: u64) {
+    let ok: Vec<&Deck> = db().decks.iter().filter(|d| full(d).is_empty()).collect(); let next = std::sync::atomic::AtomicU64::new(0);
+    std::thread::scope(|sc| for _ in 0..std::thread::available_parallelism().map_or(2, |x| x.get()) { sc.spawn(|| loop {
+        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed); if i >= n { break } let s = seed + i; let mut rows = vec![];
+        let d = [ok[(s * 7 + 3) as usize % ok.len()], ok[(s / ok.len() as u64 + s * 11) as usize % ok.len()]];
+        let mut g = Game::new(d, s, None).unwrap(); let mut bots = [bot::Bot::new(a, s * 2), bot::Bot::new(a, s * 2 + 7)];
+        while !g.over() { let (p, k) = { let d = g.dec().unwrap(); (d.p, d.kind) }; let id = bots[p].pick(&g); if k == Dk::Main && g.dec().unwrap().opts[id as usize] == Opt::EndTurn { rows.push((p, bot::features(&g.g, p))) } g.apply(id).unwrap(); g.out.clear(); }
+        let w = g.g.winner.unwrap(); let mut o = String::new();
+        for (p, v) in rows { o += &format!("{i} {} {}\n", (p == w) as u8, v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(" ")) } print!("{o}");
+    }); });
+}
 /// `sim arena <pairs> <bot> <bot> [seed]`: every deal is played twice with the seats swapped, on all threads.
 fn arena(n: u64, a: &str, b: &str, seed: u64) {
     let ok: Vec<&Deck> = db().decks.iter().filter(|d| full(d).is_empty()).collect(); let t = Instant::now(); let next = std::sync::atomic::AtomicU64::new(0);
@@ -97,6 +109,7 @@ fn main() {
         return;
     }
     if arg(0, "") == "fuzz" { return fuzz(arg(1, "300").parse().unwrap(), arg(2, "1").parse().unwrap(), &arg(3, "")) }
+    if arg(0, "") == "values" { return values(arg(1, "100").parse().unwrap(), &arg(2, "plan"), arg(3, "1").parse().unwrap()) }
     if arg(0, "") == "arena" { return arena(arg(1, "50").parse().unwrap(), &arg(2, "plan"), &arg(3, "greedy"), arg(4, "1").parse().unwrap()) }
     let ok: Vec<&Deck> = db().decks.iter().filter(|d| full(d).is_empty()).collect();
     let deck = |n: &str| db().decks.iter().find(|d| d.id == n);
