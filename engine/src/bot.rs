@@ -42,6 +42,7 @@ impl Bot {
     /// Plans whole turns: a beam of action orders for this turn, and the opponent's likely answer to the best few.
     fn plan(&mut self, g: &Game, v: &[u16]) -> u16 {
         let p = g.dec().unwrap().p; let salt = self.rand(1 << 16); let seed = self.rng ^ 0x5bd1;
+        if let Some(i) = self.hunt(g, v, p, salt) { return i }
         let main = matches!(g.dec().unwrap().kind, Dk::Main);
         // (value now, first step, state) of every way to stop
         let mut ends: Vec<(f32, u16, Game)> = vec![];
@@ -56,7 +57,7 @@ impl Bot {
                     let Some(x) = s.g.dec.as_ref().and_then(|d| d.opts.get(i as usize)).copied() else { continue };
                     let f = if depth == 0 { i } else { *first };
                     if matches!(x, Opt::EndTurn) { ends.push((eval(&s.g, p), f, s.sim(|_| {}))); continue }
-                    let Some(n) = settle(s, i, p, salt) else { continue };
+                    let Some(n) = settle(s, i, p, salt, 0) else { continue };
                     let e = eval(&n.g, p);
                     if n.over() || !main || n.g.active != p { ends.push((e, f, n)) } else { next.push((e, f, n)) }
                 }
@@ -80,13 +81,73 @@ impl Bot {
         best.1
     }
 }
-/// Takes an option and answers everything that follows until the turn player is free to act.
-fn settle(g: &Game, id: u16, p: P, salt: usize) -> Option<Game> {
+impl Bot {
+    /// Looks for a win this turn when the points for it are on the table. Early moves of such a line can look like losses, so it has its own search and its own idea of progress.
+    fn hunt(&mut self, g: &Game, v: &[u16], p: P, salt: usize) -> Option<u16> {
+        if self.w[23] < 0.0 || !reachable(&g.g, p) { return None }
+        HUNT.with(|h| h.set(p as u8 + 1)); let r = self.hunt1(g, v, p, salt); HUNT.with(|h| h.set(0)); r
+    }
+    fn hunt1(&mut self, g: &Game, v: &[u16], p: P, salt: usize) -> Option<u16> {
+        let mut firsts = wins(&g.sim(|x| determinize(x, p, salt as u64)), v, p, salt, 12, 7);
+        firsts.truncate(4); if firsts.is_empty() { return None }
+        // the line assumed an opponent who does nothing: does it survive one who answers?
+        let n = (self.iters / 4).clamp(2, 6); let seeds: Vec<u64> = (0..n).map(|_| self.rand(1 << 30) as u64).collect(); let mut best = (0, 0);
+        for i in firsts {
+            let won = seeds.iter().filter(|&&sd| {
+                let mut s = g.sim(|x| determinize(x, p, sd)); if s.apply(i).is_err() { return false } let mut guard = 0;
+                while !s.over() && !resting(&s.g) && guard < 80 { guard += 1; let o = options(&s); let a = if o.len() == 1 { o[0] } else if s.dec().unwrap().p == p { greedy(&s, &o, 1, salt).0 } else { HUNT.with(|h| h.set(0)); let a = greedy(&s, &o, 1, sd as usize & 0xffff).0; HUNT.with(|h| h.set(p as u8 + 1)); a }; if s.apply(a).is_err() { return false } }
+                if s.over() { return s.g.winner == Some(p) }
+                s.g.active == p && reachable(&s.g, p) && !wins(&s, &options(&s), p, salt, 6, 6).is_empty()
+            }).count();
+            if won > best.0 { best = (won, i) }
+        }
+        if best.0 * 3 >= n as usize { Some(best.1) } else { None }
+    }
+}
+/// Could `p` still score every battlefield this turn and win with it?
+fn reachable(g: &G, p: P) -> bool {
+    let baron = |v: &[O]| v.iter().any(|&o| g.c(o).name == "Baron Nashor");
+    let more = g.bfs.len() == 2 && (baron(&g.pl[p].hand) || baron(&g.pl[p].trash));
+    g.active == p && g.winner.is_none() && g.pl[p].score + g.bfs.iter().filter(|b| !b.scored[p]).count() as i16 + more as i16 >= g.victory()
+}
+/// First steps of action orders that win this turn against an opponent who doesn't respond.
+fn wins(root: &Game, v: &[u16], p: P, salt: usize, width: usize, depth: usize) -> Vec<u16> {
+    let mut won: Vec<u16> = vec![]; let mut beam: Vec<(f32, u16, Game)> = vec![(0.0, u16::MAX, root.sim(|x| x.auto = 3 & !(1 << p)))];
+    for d in 0..depth {
+        let mut next: Vec<(f32, u16, Game)> = vec![]; let mut seen: Vec<(u32, usize, usize)> = vec![];
+        for (_, first, s) in &beam {
+            let o = if d == 0 { v.to_vec() } else { options(s) };
+            for &i in &o {
+                let Some(x) = s.g.dec.as_ref().and_then(|d| d.opts.get(i as usize)).copied() else { continue };
+                if matches!(x, Opt::EndTurn) { continue }
+                let f = if d == 0 { i } else { *first }; if won.contains(&f) { continue }
+                for style in 0..if matches!(x, Opt::Move(..)) { 3 } else { 1 } {
+                    let Some(n) = settle(s, i, p, salt, style) else { continue };
+                    if n.over() { if n.g.winner == Some(p) && !won.contains(&f) { won.push(f) } continue }
+                    if n.g.active != p { continue }
+                    let e = eval(&n.g, p); let k = (e.to_bits(), n.g.pl[p].hand.len(), n.g.board.len());
+                    if !seen.contains(&k) { seen.push(k); next.push((e, f, n)) }
+                }
+            }
+        }
+        if !won.is_empty() || next.is_empty() { break }
+        next.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // the easy battlefield first is often the wrong order, so positions compete only with those that scored as many
+        let mut kept = [0; 4]; next.retain(|n| { let k = n.2.g.bfs.iter().filter(|b| b.scored[p]).count().min(3); kept[k] += 1; kept[k] <= width });
+        beam = next.into_iter().map(|(e, f, s)| (e, f, s.sim(|x| x.auto = 3))).collect();
+    }
+    won
+}
+/// Takes an option and answers everything that follows until the turn player is free to act. Style 1 moves every unit that can join, 2 moves one alone.
+fn settle(g: &Game, id: u16, p: P, salt: usize, style: u8) -> Option<Game> {
     let mut s = g.sim(|_| {}); s.auto(7); if s.apply(id).is_err() { return None }
     let mut guard = 0;
     while !s.over() && !resting(&s.g) && guard < 80 {
         guard += 1; let v = options(&s); let d = s.dec().unwrap();
-        let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) && d.p != p { v[0] } else { greedy(&s, &v, 1, salt).0 };
+        let done = |o: &u16| d.opts[*o as usize] == Opt::Done;
+        let a = if v.len() == 1 { v[0] } else if matches!(d.kind, Dk::Priority | Dk::Focus) && d.p != p { v[0] }
+            else if style > 0 && d.kind == Dk::MoveMore && v.iter().any(done) { *v.iter().find(|o| done(o) == (style == 2)).unwrap() }
+            else { greedy(&s, &v, 1, salt).0 };
         if s.apply(a).is_err() { return None }
     }
     Some(s)
@@ -154,12 +215,27 @@ fn lasting(g: &G, o: O) -> i16 { let ep = g.o(o).ep; let t: i16 = g.mods.iter().
 /// What a position is worth, in units of about one Might on the board. The order matches `eval`.
 pub type Weights = [f32; 24];
 pub const WEIGHTS: Weights = [7.0, 9.0, 2.2, 2.0, 1.3, 0.3, 1.2, 1.05, 8.5, 3.0, 4.0, 0.12, 0.8, 0.5, 2.6, 0.5, 0.3, 1.0, 0.6, 0.3, 1.0, 0.0, 0.0, 0.0];
+thread_local! { static HUNT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) } }
 thread_local! { static W: std::cell::Cell<Weights> = const { std::cell::Cell::new(WEIGHTS) } }
 /// How good the state looks for `p`.
 pub fn eval(g: &G, p: P) -> f32 { g.frozen(|g| eval1(g, p)) }
 fn eval1(g: &G, p: P) -> f32 {
     if let Some(w) = g.winner { return if w == p { 1e4 } else { -1e4 } }
     let w = W.with(|x| x.get()); let mut r = 0.0;
+    let h = HUNT.with(|x| x.get());
+    if h > 0 {
+        // progress towards scoring every battlefield this turn
+        let q = h as P - 1; let mut v = 0.0;
+        for b in &g.bfs { let l = g.loc(b.o); if b.scored[q] { v += 20.0 } else { v -= g.my_at(1 - q, l).map(|o| g.might(o) as f32 * 1.5 + 1.0).sum::<f32>() } }
+        // a unit is worth its Might for each place it can still go to, and something while it waits at home to be readied
+        let left: Vec<(Loc, bool)> = g.bfs.iter().filter(|b| !b.scored[q]).map(|b| { let l = g.loc(b.o); (l, g.flagged(crate::dsl::flag::ANY_MOVE_HERE).any(|f| g.loc(f) == l)) }).collect();
+        for o in g.my_units(q) {
+            let home = matches!(g.loc(o), Loc::Base(_)); let gank = g.kw(o, Kw::Ganking) > 0;
+            let k = if g.o(o).exhausted { if home { 0.4 } else { 0.0 } } else { left.iter().filter(|(l, open)| *l != g.loc(o) && (home || gank || *open)).count() as f32 / left.len().max(1) as f32 };
+            v += k * (2.0 + g.might(o) as f32);
+        }
+        r += if q == p { v } else { -v };
+    }
     for q in 0..2 {
         let x = &g.pl[q]; let mut v = 0.0; let goal = g.victory();
         for k in 0..x.score { v += w[0] + w[1] * (k as f32 / goal as f32) }
@@ -175,8 +251,9 @@ fn eval1(g: &G, p: P) -> f32 {
             let l = g.loc(b.o);
             if b.ctrl as P == q {
                 let mine: i16 = g.my_at(q, l).map(|o| lasting(g, o) + g.kw(o, Kw::Shield)).sum();
+                let open = g.flagged(crate::dsl::flag::ANY_MOVE_HERE).any(|f| g.loc(f) == l);
                 // who could come and take it before it scores again
-                let threat: i16 = g.my_units(1 - q).filter(|&o| g.loc(o) != l && (matches!(g.loc(o), Loc::Base(_)) || g.kw(o, Kw::Ganking) > 0) && (!g.o(o).exhausted || g.active == q)).map(|o| lasting(g, o) + g.kw(o, Kw::Assault)).sum();
+                let threat: i16 = g.my_units(1 - q).filter(|&o| g.loc(o) != l && (open || matches!(g.loc(o), Loc::Base(_)) || g.kw(o, Kw::Ganking) > 0) && (!g.o(o).exhausted || g.active == q)).map(|o| lasting(g, o) + g.kw(o, Kw::Assault)).sum();
                 let urgency = 1.0 + x.score as f32 * w[11];
                 v += urgency * if mine as f32 >= threat as f32 * 1.0 { w[8] + w[22] * (mine - threat).min(6) as f32 } else { w[9] + w[10] * mine as f32 / threat.max(1) as f32 };
             }

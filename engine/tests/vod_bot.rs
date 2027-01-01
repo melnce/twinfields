@@ -50,3 +50,14 @@ fn semi_g3() -> Lab {
 #[test] #[ignore] fn semi_g3_winning_turn() {
     for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(",") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = semi_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("semi {kind}: {w}/10 {last:?}"); }
 }
+/// Las Vegas quarterfinal Nasus v Sett, game 3, 11:20:20 (https://www.twitch.tv/videos/2956820035): 7-2 up, holding Frozen Fortress. The player's line is v12 in vods.rs. Rune split and the opponent's ready runes are read off the picture.
+fn quarter_g3() -> Lab {
+    let mut t = Lab::new(); t.bf(0, "Frozen Fortress"); t.bf(1, "Valley of Idols"); t.legend(0, "Sett, The Boss"); t.legend(1, "Nasus, Curator of the Sands"); t.runes(0, "Body", 3); t.runes(0, "Order", 6); t.runes(1, "Calm", 2); t.runes(1, "Mind", 2);
+    let p = t.put(0, "Pit Rookie", B0); t.g.buff(p); t.put(0, "Pillaged Armory", B1); for o in ["First Mate", "Sett, Kingpin"] { let x = t.base(0, o); t.g.buff(x); }
+    for o in ["Ravenbloom Student", "The Empyrean", "The Empyrean"] { t.put(1, o, B1); } for c in ["Vi, Peacekeeper", "Punch First", "Kayle, Justified", "Showstopper"] { t.hand(0, c); }
+    for c in ["Discipline", "Bellows Breath", "Bellows Breath", "Thousand-Tailed Watcher"] { t.hand(1, c); }
+    t.g.bfs[0].scored[0] = true; t.g.pl[0].score = 7; t.g.pl[1].score = 2; t
+}
+#[test] #[ignore] fn quarter_g3_winning_turn() {
+    for kind in std::env::var("BOTS").unwrap_or("greedy".into()).split(",") { let mut w = 0; let mut last = vec![]; for s in 0..10 { let mut t = quarter_g3(); let (x, l) = play(&mut t, kind, s); if x == Some(0) { w += 1 } last = l; } println!("quarter {kind}: {w}/10 {last:?}"); }
+}
