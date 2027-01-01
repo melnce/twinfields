@@ -8,7 +8,7 @@ const R: &str = "Battering Ram"; // 5 Might, no abilities
 fn hold_twice(t: &mut Lab) { pass_turn(t, &[], false); pass_turn(t, &[], false); }
 /// Attach before the game starts. Sets `hid_turn` so "attached this turn" effects apply.
 fn wear(t: &mut Lab, n: &str, u: O) -> O {
-    let e = t.base(0, n); t.g.om(e).host = u; t.g.om(e).hid_turn = t.g.turn; e
+    let e = t.base(0, n); t.g.om(e).host = u; t.g.om(e).loc = t.g.o(u).loc; t.g.om(e).hid_turn = t.g.turn; e
 }
 
 // ---- List A ----
@@ -162,4 +162,145 @@ fn wear(t: &mut Lab, n: &str, u: O) -> O {
     let u = t.base(0, R); t.put(1, R, B0); t.mv(u, B0);
     t.act("Diana, Scorn of the Moon: Add resources"); assert!(t.g().o(d).exhausted);
     when(&mut t, "Play Stupefy"); run(&mut t, &[u], true);
+}
+
+#[test] fn forgotten_library() {
+    let mut t = lab(); t.bf(0, "Forgotten Library"); t.put(0, "Recruit", B0);
+    let top = t.deck(0, "Stupefy"); t.hand(0, "Onslaught"); let u = t.base(0, R);
+    cast(&mut t, "Onslaught", &[u, top]); assert_ne!(t.g().pl[0].deck.last().copied(), Some(top));
+}
+
+#[test] fn renekton_rage_fueled() {
+    let mut t = Lab::new(); t.runes(0, "Fury", 4); let r = t.base(0, "Renekton, Rage Fueled"); let e = t.put(1, "Seraphic Wyvern", B0);
+    t.mv(r, B0); run(&mut t, &[], true); assert!(dead(&t, e));
+}
+
+#[test] fn riven_shattered() {
+    let mut t = lab(); let r = t.base(0, "Riven, Shattered"); wear(&mut t, "Cloth Armor", r); let e = t.put(1, R, B0);
+    t.mv(r, B0); run(&mut t, &[e], true); assert!(dead(&t, e));
+}
+
+#[test] fn nasus_ascended() {
+    let mut t = lab(); t.bf(0, "Minefield"); let n = t.base(0, "Nasus, Ascended"); t.g.om(n).emp = 1;
+    t.mv(n, B0); run(&mut t, &[], true); assert_eq!(t.score(0), 2);
+}
+
+#[test] fn patched_porobot() {
+    let mut t = lab(); for _ in 0..3 { t.base(0, "Gold"); } t.deck(0, "Stupefy"); t.hand(0, "Patched Porobot");
+    cast(&mut t, "Patched Porobot", &[]); assert_eq!(t.hand_n(0), 1);
+}
+
+#[test] fn gangplank_naval() {
+    let mut t = lab(); let g = t.put(0, "Gangplank, Naval", B0); t.g.om(g).emp = 1; t.hand(1, "Back Off");
+    pass_turn(&mut t, &[], false); cast(&mut t, "Back Off", &[g]);
+    assert_eq!(t.m(g), 9); assert!(!t.g().o(g).stunned);
+}
+
+#[test] fn renekton_brute() {
+    let mut t = lab(); let r = t.base(0, "Renekton, Brute"); t.hand(0, "Punch First");
+    cast(&mut t, "Punch First", &[r]); act(&mut t, "Renekton, Brute"); run(&mut t, &[], true);
+    assert_eq!((t.m(r), t.g().o(r).emp, kw(t.g(), r, Kw::Deflect), kw(t.g(), r, Kw::Ganking)), (10, 1, 1, 1));
+}
+
+#[test] fn shady_spectacles() {
+    let mut t = lab(); let a = t.base(0, R); let b = t.base(0, "Recruit"); t.hand(0, "Shady Spectacles");
+    cast(&mut t, "Shady Spectacles", &[]); act(&mut t, "Shady Spectacles"); run(&mut t, &[b, a], true);
+    assert_eq!(t.m(b), 5);
+}
+
+#[test] fn lightning_rush() {
+    let mut t = lab(); let a = t.deck(0, "Cleave"); let b = t.deck(0, "Stupefy"); let c = t.deck(0, "Punch First");
+    t.hand(0, "Lightning Rush"); cast(&mut t, "Lightning Rush", &[c]);
+    assert_eq!((zone(&t, c), zone(&t, a), zone(&t, b)), (Zone::Hand, Zone::Trash, Zone::Trash));
+}
+
+#[test] fn dragon_roost() {
+    let mut t = lab(); t.bf(0, "Dragon Roost"); t.hand(0, "Eager Drakehound"); let n = t.g.pl[0].runes.len();
+    play_at(&mut t, "Eager Drakehound", B0, &[]);
+    assert_eq!(t.at(find_on(&t, "Eager Drakehound")), Some(B0)); assert_eq!(t.g().pl[0].runes.len(), n - 3);
+}
+
+#[test] fn heisho_shell_of_the_world() {
+    let mut t = lab(); t.bf(0, "Heisho, Shell of the World"); let v = t.put(1, "Volibear, Furious", B0);
+    t.hand(0, "Hextech Ray"); let n = t.g.pl[0].runes.len(); cast(&mut t, "Hextech Ray", &[v]);
+    assert_eq!(t.g().pl[0].runes.len(), n - 1);
+}
+
+#[test] fn riven_broken_blade() {
+    let mut t = lab(); let r = t.base(0, "Riven, Broken Blade"); t.put(1, "Recruit", B0);
+    t.bf(0, "Minefield"); t.mv(r, B0); run(&mut t, &[], true); assert_eq!(t.g().o(r).buffs, 1);
+}
+
+#[test] fn kaisa_rebel() {
+    let mut t = lab(); let k = t.base(0, "Kai'Sa, Rebel"); let e = t.put(1, R, B0); t.hand(0, "Onslaught");
+    t.mv(k, B0); assert!(t.can("Play Onslaught")); run(&mut t, &[e], true); assert!(!dead(&t, k) && dead(&t, e));
+}
+
+#[test] fn graves_blasting_through() {
+    let mut t = lab(); let g = t.base(0, "Graves, Blasting Through"); let a = t.put(1, "Noxus Hopeful", B0); let b = t.put(1, "Wizened Elder", B0);
+    t.mv(g, B0); run(&mut t, &[], true); assert!(dead(&t, a) && dead(&t, b));
+}
+
+#[test] fn seraphic_wyvern() {
+    let mut t = lab(); t.base(0, "Seraphic Wyvern"); t.hand(0, "Mobilize"); let n = t.g.pl[0].runes.len();
+    cast(&mut t, "Mobilize", &[]); assert_eq!(t.g().pl[0].runes.len(), n + 2);
+}
+
+#[test] fn momentary_companion() {
+    let mut t = lab(); t.put(0, R, B0); t.hidden(0, "Momentary Companion", 0); let e = t.base(1, R);
+    pass_turn(&mut t, &[], false); t.mv(e, B0); when(&mut t, "Play Momentary Companion from hidden"); run(&mut t, &[], true);
+    assert!(kw(t.g(), find_on(&t, "Momentary Companion"), Kw::Temporary) > 0);
+}
+
+#[test] fn mechanical_bandit() {
+    let mut t = lab(); t.base(0, "Mechanical Bandit"); t.deck(0, R); t.deck(0, "Stupefy"); t.deck(1, R);
+    hold_twice(&mut t); assert_eq!(t.hand_n(0), 2);
+}
+
+#[test] fn concert_poster() {
+    let mut t = lab(); t.hand(0, "Concert Poster"); t.act("Play Concert Poster"); run(&mut t, &[], true);
+    assert_eq!(count(&t, 0, "Recruit"), 1); assert_eq!(t.at(find_on(&t, "Recruit")), Some(BASE0));
+}
+
+#[test] fn mournful_spirit() {
+    let mut t = lab(); let s = t.put(0, "Mournful Spirit", B0); let e = t.put(1, R, B0);
+    t.hand(0, "Hextech Ray"); cast(&mut t, "Hextech Ray", &[s, e]); assert!(dead(&t, e));
+}
+
+#[test] fn heimerdinger_academy_instructor() {
+    let mut t = lab(); t.put(0, "Heimerdinger, Academy Instructor", B0); t.hand(0, "Guards!");
+    t.act("Play Guards!"); run(&mut t, &[], true); assert_eq!((count(&t, 0, "Mech"), count(&t, 0, "Sand Soldier")), (1, 0));
+}
+
+#[test] fn jarvan_iv_royal_heir() {
+    // Done ends the group-move; the attack trigger then moves the Ram. Without it the Ram stays at base.
+    let mut t = lab(); let j = t.base(0, "Jarvan IV, Royal Heir"); let u = t.base(0, R); t.put(1, "Recruit", B0);
+    t.mv(j, B0); t.act("Done"); run(&mut t, &[u], true); assert_eq!(t.at(u), Some(B0));
+}
+
+#[test] fn chronobreak() {
+    let mut t = lab(); let u = t.put(0, R, B0); t.hand(0, "Chronobreak"); t.act("Play Chronobreak");
+    for _ in 0..80 {
+        if matches!(t.kind(), Some(Dk::Main) | None) { break }
+        let v = t.options();
+        if v.iter().any(|x| x.2 == Opt::At(BASE0)) { t.opt(Opt::At(BASE0)); continue }
+        if v.iter().any(|x| x.2 == Opt::Pick(u)) { t.pick(u); continue }
+        if v.iter().any(|x| x.2 == Opt::Num(1)) { t.opt(Opt::Num(1)); continue }
+        let l = ["Yes", "Done"].iter().find(|w| v.iter().any(|x| x.1 == **w)).map_or(v[0].1.clone(), |w| w.to_string()); t.act(&l);
+    }
+    assert_eq!(t.at(u), Some(BASE0));
+}
+
+#[test] fn orianna_lady_of_clockwork() {
+    let mut t = lab(); t.legend(0, "Orianna, Lady of Clockwork"); let g = t.base(0, "Pack of Wonders");
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[g], true);
+    assert!(t.g().o(g).unit); assert_eq!(t.m(g), 2);
+}
+
+#[test] fn durand_memorial() {
+    // 4 combat: Tank on the Ram eats it and the Recruit lives. The first prompt is the Tank choice, not damage assignment.
+    let mut t = lab(); t.bf(0, "Durand Memorial"); let rec = t.put(0, "Recruit", B0); let ram = t.put(0, R, B0);
+    let a = t.base(1, "Noxus Hopeful"); pass_turn(&mut t, &[], false); t.mv(a, B0);
+    assert_eq!(t.game().dec().unwrap().prompt, "Choose a unit");
+    t.pick(ram); run(&mut t, &[], true); assert!(!dead(&t, rec));
 }
