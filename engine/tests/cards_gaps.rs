@@ -304,3 +304,156 @@ fn wear(t: &mut Lab, n: &str, u: O) -> O {
     assert_eq!(t.game().dec().unwrap().prompt, "Choose a unit");
     t.pick(ram); run(&mut t, &[], true); assert!(!dead(&t, rec));
 }
+
+// ---- List B: Equipment effect text on the unit that wears it ----
+// The Zero Drive's deathknell banish is asserted in the_zero_drive above.
+
+#[test] fn serrated_dirk() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Serrated Dirk", u); assert_eq!(kw(&t.g, u, Kw::Assault), 2);
+}
+
+#[test] fn recurve_bow() {
+    let mut t = lab(); let u = t.base(0, "Recruit"); wear(&mut t, "Recurve Bow", u); let e = t.put(1, "Pit Rookie", B0);
+    t.mv(u, B0); run(&mut t, &[e], true); assert!(dead(&t, e));
+}
+
+#[test] fn skyfall_of_areion() {
+    let mut t = lab(); let k = t.put(0, "Kai'Sa, Survivor", B0); wear(&mut t, "Skyfall of Areion", k);
+    t.deck(0, "Stupefy"); t.deck(0, "Cleave"); hold_twice(&mut t); assert_eq!(t.hand_n(0), 2);
+}
+
+#[test] fn dorans_shield() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Doran's Shield", u); assert!(kw(&t.g, u, Kw::Tank) > 0);
+}
+
+#[test] fn brutalizer() {
+    let mut t = lab(); let u = t.base(0, "Recruit"); wear(&mut t, "Brutalizer", u); assert_eq!(t.g.might(u), 4);
+}
+
+#[test] fn guardian_angel() {
+    let mut t = lab(); let u = t.put(0, "Recruit", B0); let e = wear(&mut t, "Guardian Angel", u);
+    t.hand(0, "Hextech Ray"); cast(&mut t, "Hextech Ray", &[u]);
+    assert_eq!(t.at(u), Some(BASE0)); assert!(t.g().o(u).exhausted); assert_eq!(t.g().o(u).damage, 0); assert!(dead(&t, e));
+}
+
+#[test] fn cloth_armor() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Cloth Armor", u); assert_eq!(kw(&t.g, u, Kw::Shield), 2);
+}
+
+#[test] fn experimental_hexplate() {
+    let mut t = lab(); let u = t.base(0, "Recruit"); wear(&mut t, "Experimental Hexplate", u); assert!(t.g.tag(u, "Mech"));
+}
+
+#[test] fn world_atlas() {
+    let mut t = lab(); let u = t.put(0, R, B0); wear(&mut t, "World Atlas", u); hold_twice(&mut t);
+    assert_eq!(count(&t, 0, "Gold"), 2); assert!(t.g().board.iter().filter(|&&o| t.g().c(o).name == "Gold").all(|&o| t.g().o(o).exhausted));
+}
+
+#[test] fn hexdrinker() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Hexdrinker", u); assert!(kw(&t.g, u, Kw::Deflect) > 0);
+}
+
+#[test] fn warmogs_armor() {
+    let mut t = lab(); t.bf(0, "Minefield"); let u = t.base(0, R); wear(&mut t, "Warmog's Armor", u);
+    t.mv(u, B0); run(&mut t, &[], true); assert_eq!(t.g().o(u).buffs, 1);
+}
+
+#[test] fn trinity_force() {
+    let mut t = lab(); let u = t.put(0, R, B0); wear(&mut t, "Trinity Force", u); hold_twice(&mut t); assert_eq!(t.score(0), 2);
+}
+
+#[test] fn boneshiver() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Boneshiver", u); let n = t.g.pl[0].runes.len();
+    t.mv(u, B0); run(&mut t, &[], true); assert_eq!(t.g().pl[0].runes.len(), n + 1);
+}
+
+#[test] fn dorans_ring() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Doran's Ring", u); let d = t.hand(0, "Stupefy"); let w = t.deck(0, "Cleave");
+    t.mv(u, B0); run(&mut t, &[d], true); assert_eq!((zone(&t, d), zone(&t, w)), (Zone::Trash, Zone::Hand));
+}
+
+#[test] fn boots_of_swiftness() {
+    let mut t = lab(); let u = t.put(0, R, B0); wear(&mut t, "Boots of Swiftness", u);
+    assert!(t.options().iter().any(|x| x.2 == Opt::Move(u, B1)));
+}
+
+#[test] fn cull() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Cull", u); t.mv(u, B0); run(&mut t, &[], true);
+    assert_eq!(count(&t, 0, "Gold"), 1); assert!(t.g().o(find_on(&t, "Gold")).exhausted);
+}
+
+#[test] fn last_rites() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Last Rites", u); let p = t.trash(0, "Pit Rookie");
+    t.mv(u, B0); run(&mut t, &[p], true); assert_eq!(count(&t, 0, "Pit Rookie"), 1);
+}
+
+#[test] fn eye_of_the_herald() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Eye of the Herald", u); t.mv(u, B0); run(&mut t, &[], true);
+    assert_eq!(t.at(find_on(&t, "Recruit")), Some(B0));
+}
+
+#[test] fn sacred_shears() {
+    let mut t = lab(); t.deck(0, "Stupefy"); let u = t.put(0, "Pit Rookie", B0); wear(&mut t, "Sacred Shears", u);
+    t.hand(0, "Hextech Ray"); cast(&mut t, "Hextech Ray", &[u]); assert_eq!(t.hand_n(0), 1);
+}
+
+#[test] fn forgefire_cape() {
+    let mut t = lab(); let u = t.base(0, "Recruit"); wear(&mut t, "Forgefire Cape", u);
+    let a = t.put(1, "Riven, Shattered", B0); let b = t.put(1, "Riven, Shattered", B0);
+    t.mv(u, B0); run(&mut t, &[], true); assert!(dead(&t, a) && dead(&t, b));
+}
+
+#[test] fn rabadons_deathcrown() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Rabadon's Deathcrown", u); let e = t.put(1, R, B0);
+    t.hand(0, "Hextech Ray"); cast(&mut t, "Hextech Ray", &[e]); assert!(dead(&t, e)); let _ = u;
+}
+
+#[test] fn shurelyas_requiem() {
+    let mut t = lab(); let a = t.put(0, R, B0); let b = t.put(0, "Recruit", B0); wear(&mut t, "Shurelya's Requiem", a);
+    assert!(kw(&t.g, a, Kw::Ganking) > 0 && kw(&t.g, b, Kw::Ganking) > 0);
+}
+
+#[test] fn blighted_battleaxe() {
+    let mut t = lab(); let u = t.put(0, "Scuttle Crab", B0); let e = wear(&mut t, "Blighted Battleaxe", u);
+    pass_turn(&mut t, &[], false); assert_eq!(t.g().o(e).host, NO); assert!(dead(&t, u));
+}
+
+#[test] fn soul_sword() {
+    let mut t = lab(); t.g.pl[0].xp = 3; let u = t.base(0, R); wear(&mut t, "Soul Sword", u); assert_eq!(t.g.might(u), 7);
+}
+
+#[test] fn hunters_machete() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Hunter's Machete", u); t.mv(u, B0); run(&mut t, &[], true);
+    assert_eq!(t.g().pl[0].xp, 1);
+}
+
+#[test] fn hextech_gauntlets() {
+    let mut t = lab(); t.deck(0, "Stupefy"); let u = t.base(0, R); wear(&mut t, "Hextech Gauntlets", u); t.put(1, "Recruit", B0);
+    t.mv(u, B0); run(&mut t, &[], true); assert_eq!(t.hand_n(0), 1);
+}
+
+#[test] fn pendulum_blade() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Pendulum Blade", u); t.mv(u, B0); run(&mut t, &[], true); assert_eq!(t.m(u), 8);
+}
+
+#[test] fn hand_hammer() {
+    let mut t = lab(); let u = t.put(0, R, B0); wear(&mut t, "Hand Hammer", u);
+    assert_eq!(t.g.might(u), 6); t.put(0, "Recruit", B0); assert_eq!(t.g.might(u), 8); t.put(0, "Recruit", B0); assert_eq!(t.g.might(u), 6);
+}
+
+#[test] fn jagged_cutlass() {
+    let mut t = lab(); let u = t.put(0, R, B0); wear(&mut t, "Jagged Cutlass", u); t.hand(1, "Charm");
+    pass_turn(&mut t, &[], false); cast(&mut t, "Charm", &[u]); assert_eq!(t.at(u), Some(B0));
+}
+
+#[test] fn nazuman_ntofo() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Nazuman Ntofo", u); assert_eq!(kw(&t.g, u, Kw::Shield), 2);
+}
+
+#[test] fn protectors_shield() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Protector's Shield", u); assert!(kw(&t.g, u, Kw::Tank) > 0);
+}
+
+#[test] fn blade_of_the_exile() {
+    let mut t = lab(); let u = t.base(0, R); wear(&mut t, "Blade of the Exile", u); assert!(kw(&t.g, u, Kw::Ganking) > 0);
+}
