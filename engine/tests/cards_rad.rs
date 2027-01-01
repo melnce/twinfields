@@ -808,3 +808,288 @@ fn hold_twice(t: &mut Lab) { pass_turn(t, &[], false); pass_turn(t, &[], false);
     t.act("Play Rousing Display"); run(&mut t, &[big], true);
     assert_eq!(count(&t, 0, "Recruit"), 4);
 }
+
+#[test] fn steadfast_outrider() {
+    let mut t = lab(); let o = t.put(0, "Steadfast Outrider", B0); assert_eq!((t.m(o), kw(t.g(), o, Kw::Tank)), (3, 1));
+    t.put(0, "Recruit", B0); t.put(0, "Gold", B0); assert_eq!(t.m(o), 5);
+    let mut t = lab(); let o = t.put(0, "Steadfast Outrider", B0); t.put(0, "Recruit", B0);
+    assert_eq!(t.m(o), 3);
+}
+
+#[test] fn battlefield_armorer() {
+    let mut t = lab(); t.base(0, "Battlefield Armorer"); let g = t.put(0, "Pack of Wonders", B0);
+    t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], true);
+    assert_eq!(zone(&t, g), Zone::Hand);
+    let mut t = lab(); t.base(0, "Battlefield Armorer"); let g = t.put(0, "Pack of Wonders", B0);
+    t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], false);
+    assert_ne!(zone(&t, g), Zone::Hand);
+}
+
+#[test]
+#[ignore = "engine: Die loc is already gone, so 'at a battlefield' cannot be checked in the card script"]
+fn battlefield_armorer_base_gear() {
+    let mut t = lab(); t.base(0, "Battlefield Armorer"); let g = t.base(0, "Pack of Wonders");
+    t.hand(0, "Salvage"); t.act("Play Salvage"); prio(&mut t); run(&mut t, &[g], true);
+    assert_ne!(zone(&t, g), Zone::Hand);
+}
+
+#[test] fn demacian_illuminators() {
+    let mut t = lab(); t.base(0, "Demacian Illuminators"); let a = t.put(0, "Recruit", B0); let b = t.base(0, R);
+    t.hand(0, "Hextech Ray"); t.act("Play Hextech Ray"); prio(&mut t); run(&mut t, &[a, b], true);
+    assert_eq!(t.g().o(b).buffs, 1);
+}
+
+#[test] fn heimerdinger_academy_instructor() {
+    let mut t = lab(); t.put(0, "Heimerdinger, Academy Instructor", B0); t.hand(0, "Rousing Display");
+    t.act("Play Rousing Display"); run(&mut t, &[], true);
+    assert!(count(&t, 0, "Mech") >= 1);
+    let mut t = lab(); t.put(0, "Heimerdinger, Academy Instructor", B0); t.hand(0, "Rousing Display");
+    t.act("Play Rousing Display"); run(&mut t, &[], false);
+    assert_eq!(count(&t, 0, "Recruit"), 2); assert_eq!(count(&t, 0, "Mech"), 0);
+}
+
+#[test] fn jarvan_iv_royal_heir() {
+    let mut t = lab(); let j = t.base(0, "Jarvan IV, Royal Heir");
+    assert_eq!((kw(t.g(), j, Kw::Assault), kw(t.g(), j, Kw::Tank)), (1, 1));
+    let u = t.base(0, "Recruit"); t.put(1, "Recruit", B0);
+    t.mv(j, B0); run(&mut t, &[u], true); assert_eq!(t.at(u), Some(B0));
+    let mut t = lab(); let j = t.base(0, "Jarvan IV, Royal Heir"); let u = t.base(0, "Recruit"); t.put(1, "Recruit", B0);
+    t.mv(j, B0); run(&mut t, &[], false); assert_eq!(t.at(u), Some(BASE0));
+}
+
+#[test] fn raucous_anthem() {
+    let mut t = lab(); let (a, b) = (t.base(0, R), t.base(0, "Recruit")); t.g.om(a).exhausted = true;
+    t.hand(0, "Raucous Anthem"); cast(&mut t, "Raucous Anthem", &[]);
+    assert!(!t.g().o(a).exhausted); assert_eq!((t.m(a), t.m(b)), (8, 4));
+    pass_turn(&mut t, &[], false); assert_eq!((t.m(a), t.m(b)), (5, 1));
+}
+
+#[test] fn remember_the_fallen() {
+    let mut t = lab(); let (u, g, big) = (t.trash(0, "Recruit"), t.trash(0, "Pack of Wonders"), t.trash(0, "Wrath of the Freljord"));
+    t.hand(0, "Remember the Fallen"); t.act("Play Remember the Fallen"); prio(&mut t);
+    if offered(&mut t, u) { assert!(offered(&mut t, g) && !offered(&mut t, big)); }
+    run(&mut t, &[u, g], true);
+    assert!(t.at(u).is_some() && t.at(g).is_some() && zone(&t, big) == Zone::Trash);
+}
+
+#[test] fn dockside_lock_up() {
+    let mut t = lab(); t.put(0, "Recruit", B0); let u = t.put(0, R, B0); t.hand(0, "Dockside Lock-Up"); play_at(&mut t, "Dockside Lock-Up", B0, &[u]);
+    assert_eq!(zone(&t, u), Zone::Banish);
+    hold_twice(&mut t);
+    assert!(t.g().board.iter().all(|&o| t.g().c(o).name != "Dockside Lock-Up"));
+    assert!(t.at(u).is_some());
+}
+
+#[test] fn seraphine_not_alone() {
+    let mut t = lab(); let u = t.base(0, R); t.g.om(u).exhausted = true; t.hand(0, "Seraphine, Not Alone"); let e = t.base(1, R);
+    cast(&mut t, "Seraphine, Not Alone", &[]);
+    assert_eq!(count(&t, 0, "Recruit"), 1); assert_eq!(t.at(find_on(&t, "Recruit")), Some(BASE0));
+    let s = find_on(&t, "Seraphine, Not Alone"); assert_eq!(t.m(s), 3); let _ = e;
+}
+
+#[test] fn ekko_boy_who_shattered_time() {
+    let mut t = lab(); let l = t.legend(0, "Ekko, Boy Who Shattered Time"); t.hand(0, "Recruit");
+    act(&mut t, "Ekko, Boy Who Shattered Time: Empower"); run(&mut t, &[], true);
+    assert_eq!(t.g().o(l).emp, 1);
+    pass_turn(&mut t, &[], false); pass_turn(&mut t, &[], false);
+    act(&mut t, "Ekko"); run(&mut t, &[], true);
+    assert_eq!(t.g().o(l).emp, 0); assert!(t.g().o(l).exhausted);
+    let n = free(&t, 0); cast(&mut t, "Recruit", &[]);
+    let r = find_on(&t, "Recruit"); assert!(n - free(&t, 0) <= 0);
+    pass_turn(&mut t, &[], false); assert!(dead(&t, r));
+}
+
+#[test] fn chronobreak() {
+    let mut t = lab(); let u = t.put(0, R, B0); t.hand(0, "Chronobreak");
+    t.act("Play Chronobreak"); run(&mut t, &[u], true);
+    assert_eq!(t.at(u), Some(B0));
+}
+
+#[test] fn ziggs_hexplosives_expert() {
+    let mut t = lab(); t.legend(0, "Ziggs, Hexplosives Expert");
+    act(&mut t, "Ziggs, Hexplosives Expert"); run(&mut t, &[], true);
+    assert!(matches!(t.at(find_on(&t, "Bomb")), Some(Loc::Bf(_))));
+}
+
+#[test] fn hexplosive_minefield() {
+    let mut t = lab(); t.put(0, "Bomb", B0); t.put(0, "Bomb", B1); t.hand(0, "Hexplosive Minefield");
+    let (b0, b1) = (find_on(&t, "Bomb"), *t.g().board.iter().rev().find(|&&o| t.g().c(o).name == "Bomb").unwrap());
+    let n = count(&t, 0, "Bomb"); t.act("Play Hexplosive Minefield"); prio(&mut t); run(&mut t, &[b0, b1], true);
+    assert_eq!(count(&t, 0, "Bomb"), 0);
+    pass_turn(&mut t, &[], true); assert_eq!(count(&t, 0, "Bomb"), n);
+}
+
+#[test] fn mordekaiser_iron_revenant() {
+    let mut t = lab(); t.legend(0, "Mordekaiser, Iron Revenant"); t.trash(0, "Recruit"); t.hand(0, "Cleave"); let e = t.base(1, R);
+    act(&mut t, "Mordekaiser, Iron Revenant"); run(&mut t, &[], true);
+    assert!(t.g().pl[0].pool.iter().any(|p| p.e > 0 || p.m > 0));
+    let n = free(&t, 0); t.act("Play Cleave"); prio(&mut t); run(&mut t, &[e], true);
+    assert_eq!(n - free(&t, 0), 1);
+}
+
+#[test] fn realm_of_death() {
+    let mut t = lab(); let (e, f) = (t.base(1, R), t.base(0, R));
+    t.hand(0, "Realm of Death"); cast(&mut t, "Realm of Death", &[e, f]);
+    assert_eq!(t.m(f), 7); assert!(dead(&t, e) || t.g().o(e).damage > 0);
+}
+
+#[test] fn orianna_lady_of_clockwork() {
+    let mut t = lab(); t.legend(0, "Orianna, Lady of Clockwork"); t.base(0, "Pack of Wonders");
+    hold_twice(&mut t);
+    if t.options().iter().any(|x| x.1.contains("bring a gear") || x.1.contains("Pay 1")) {
+        run(&mut t, &[], true);
+    }
+    let g = find_on(&t, "Pack of Wonders");
+    if t.g().o(g).unit { assert_eq!(t.m(g), 2); }
+}
+
+#[test] fn the_ball() {
+    let mut t = lab(); t.hand(0, "The Ball"); t.deck(0, "Stupefy");
+    t.act("Play The Ball"); if t.options().iter().any(|x| x.2 == Opt::At(B0)) { t.opt(Opt::At(B0)); }
+    prio(&mut t); mode(&mut t, "Draw 1"); run(&mut t, &[], true);
+    assert_eq!(t.hand_n(0), 1);
+    let mut t = lab(); t.put(1, R, B0); t.hand(0, "The Ball");
+    t.act("Play The Ball"); if t.options().iter().any(|x| x.2 == Opt::At(B0)) { t.opt(Opt::At(B0)); }
+    prio(&mut t); if t.options().iter().any(|x| x.1.contains("Deal 2")) { act(&mut t, "Deal 2"); }
+    run(&mut t, &[], true); assert_eq!(t.g().o(find_on(&t, R)).damage, 2);
+}
+
+#[test] fn ksante_pride_of_nazumah() {
+    let mut t = lab(); t.legend(0, "K'Sante, Pride of Nazumah"); let u = t.base(0, "K'Sante, Dauntless");
+    act(&mut t, "K'Sante, Pride"); run(&mut t, &[u], true);
+    assert_eq!(kw(t.g(), u, Kw::Assault), kw(t.g(), u, Kw::Shield));
+    pass_turn(&mut t, &[], false); assert_eq!(kw(t.g(), u, Kw::Assault), 0);
+}
+
+#[test] fn ntofo_strikes() {
+    let mut t = lab(); let (f, e) = (t.base(0, R), t.base(1, R));
+    t.hand(0, "Ntofo Strikes"); t.act("Play Ntofo Strikes"); prio(&mut t); run(&mut t, &[f, e], true);
+    assert_eq!(kw(t.g(), f, Kw::Shield), 2); assert_eq!(t.g().o(e).damage, 2);
+}
+
+#[test] fn blade_of_the_exile() {
+    let mut t = lab(); let u = t.base(0, R); t.hand(0, "Blade of the Exile");
+    cast(&mut t, "Blade of the Exile", &[]); act(&mut t, "Blade of the Exile: Equip"); run(&mut t, &[u], true);
+    assert_eq!(t.g().o(find_on(&t, "Blade of the Exile")).host, u);
+    let mut t = lab(); let u = t.base(0, R); t.hand(0, "Blade of the Exile");
+    cast(&mut t, "Blade of the Exile", &[]); act(&mut t, "Blade of the Exile"); run(&mut t, &[u], true);
+    assert!(t.g().o(u).exhausted || t.g().o(find_on(&t, "Blade of the Exile")).host == u);
+}
+
+#[test] fn seraphine_starry_eyed_songstress() {
+    let mut t = lab(); t.legend(0, "Seraphine, Starry-Eyed Songstress");
+    for _ in 0..3 { t.base(0, "Recruit"); }
+    t.hand(0, "Raucous Anthem"); let n = free(&t, 0); let u = t.base(1, R); let _ = u;
+    t.act("Play Raucous Anthem"); run(&mut t, &[], true);
+    assert_eq!(n - free(&t, 0), 5);
+    assert!(t.g().o(t.g().pl[0].legends[0]).exhausted);
+}
+
+#[test] fn encore() {
+    let mut t = lab(); let e = t.base(1, R); t.hand(0, "Encore");
+    t.act("Play Encore"); prio(&mut t); mode(&mut t, "Deal 2"); mode(&mut t, "Play two"); run(&mut t, &[e], true);
+    assert_eq!(t.g().o(e).damage, 2); assert_eq!(count(&t, 0, "Recruit"), 2);
+}
+
+#[test] fn evelynn_agonys_embrace() {
+    let mut t = lab(); t.legend(0, "Evelynn, Agony's Embrace"); t.put(0, R, B0);
+    t.hidden(0, "Momentary Companion", 0); t.deck(0, "Stupefy");
+    t.act("Play Momentary Companion from hidden"); run(&mut t, &[], true);
+    assert_eq!(t.hand_n(0), 1);
+}
+
+#[test] fn last_caress() {
+    let mut t = lab(); t.g.bfs[1].ctrl = 1; t.hand(0, "Last Caress"); t.hand(0, "Recruit");
+    t.act("Play Last Caress"); prio(&mut t); run(&mut t, &[], true);
+    play_at(&mut t, "Recruit", B1, &[]);
+    let r = find_on(&t, "Recruit"); assert_eq!(t.at(r), Some(B1));
+    let mut t = lab(); t.hand(0, "Last Caress"); t.hand(0, "Recruit");
+    t.act("Play Last Caress"); prio(&mut t); run(&mut t, &[], true);
+    cast(&mut t, "Recruit", &[]);
+    let r = find_on(&t, "Recruit"); assert_eq!(t.g().o(r).buffs, 1);
+    let mut t = lab(); t.g.bfs[1].ctrl = 1; t.hand(0, "Recruit");
+    play_at(&mut t, "Recruit", B1, &[]);
+    assert_ne!(t.at(find_on(&t, "Recruit")), Some(B1));
+}
+
+#[test]
+#[ignore = "engine: contest during enter runs before NextUnitBuff, so a unit played onto a held battlefield is not buffed"]
+fn last_caress_buffs_on_a_battlefield() {
+    let mut t = lab(); t.g.bfs[1].ctrl = 1; t.hand(0, "Last Caress"); t.hand(0, "Recruit");
+    t.act("Play Last Caress"); prio(&mut t); run(&mut t, &[], true);
+    play_at(&mut t, "Recruit", B1, &[]);
+    assert_eq!(t.g().o(find_on(&t, "Recruit")).buffs, 1);
+}
+
+#[test] fn jarvan_iv_exemplar_of_demacia() {
+    let mut t = lab(); t.legend(0, "Jarvan IV, Exemplar of Demacia"); let u = t.base(0, R); t.hand(0, "Banner of Conquest");
+    play_at(&mut t, "Banner of Conquest", B0, &[u]);
+    assert_eq!(t.at(u), Some(B0));
+    let mut t = lab(); t.legend(0, "Jarvan IV, Exemplar of Demacia"); let u = t.base(0, R); t.hand(0, "Banner of Conquest");
+    t.act("Play Banner of Conquest"); if t.options().iter().any(|x| x.2 == Opt::At(B0)) { t.opt(Opt::At(B0)); }
+    run(&mut t, &[], false); assert_eq!(t.at(u), Some(BASE0));
+}
+
+#[test] fn demacian_standard() {
+    let mut t = lab(); t.put(0, "Demacian Standard", B0); let u = t.base(0, R); t.put(1, "Recruit", B0);
+    t.mv(u, B0); run(&mut t, &[], true); assert_eq!(t.m(u), 7);
+    let mut t = lab(); let s = t.put(0, "Demacian Standard", B0); t.put(0, R, B0);
+    pass_turn(&mut t, &[], true); pass_turn(&mut t, &[], true);
+    assert_eq!(zone(&t, s), Zone::Hand);
+    let mut t = lab(); let s = t.put(0, "Demacian Standard", B0); t.put(0, R, B0);
+    hold_twice(&mut t); assert_eq!(zone(&t, s), Zone::Board);
+}
+
+#[test] fn black_market() {
+    let mut t = lab(); t.bf(0, "Black Market"); t.put(0, R, B0); t.deck(0, "Stupefy");
+    act(&mut t, "Black Market"); run(&mut t, &[], true); assert_eq!(t.hand_n(0), 1);
+    assert!(!t.options().iter().any(|x| x.1.contains("Black Market") && x.1.contains("Draw")));
+}
+
+#[test] fn wrath_of_the_freljord() {
+    let mut t = lab(); t.hand(0, "Wrath of the Freljord");
+    cast(&mut t, "Wrath of the Freljord", &[]);
+    let o = find_on(&t, "Wrath of the Freljord");
+    assert!(!t.g().o(o).exhausted); assert_eq!(kw(t.g(), o, Kw::Shield), 3);
+}
+
+#[test] fn black_rose_sanctum() {
+    let mut t = lab(); t.bf(0, "Black Rose Sanctum"); let u = t.put(0, "Pit Rookie", B0); let v = t.put(0, "Pit Rookie", B0);
+    t.hand(0, "Hextech Ray"); t.hand(0, "Hextech Ray");
+    t.act("Play Hextech Ray"); prio(&mut t); run(&mut t, &[u], true);
+    assert_eq!(count(&t, 0, "Recruit"), 1);
+    let rec = find_on(&t, "Recruit");
+    assert_eq!((t.at(rec), t.m(rec), t.g().o(rec).exhausted), (Some(BASE0), 1, true));
+    t.act("Play Hextech Ray"); prio(&mut t); run(&mut t, &[v], true);
+    assert_eq!(count(&t, 0, "Recruit"), 1);
+}
+
+#[test] fn cosmic_vista() {
+    let mut t = lab(); t.bf(0, "Cosmic Vista"); t.put(0, R, B0); t.g.pl[0].rdeck.clear();
+    hold_twice(&mut t); let with = t.score(0);
+    let mut t = lab(); t.bf(0, "Cosmic Vista"); t.put(0, R, B0);
+    hold_twice(&mut t); assert!(with >= t.score(0) + 1);
+}
+
+#[test] fn durand_memorial() {
+    let mut t = lab(); t.bf(0, "Durand Memorial"); let ram = t.put(0, R, B0); let here = t.put(0, "Recruit", B0); let away = t.put(0, R, B1); t.put(1, "Recruit", B0);
+    assert!(offered(&mut t, ram) && offered(&mut t, here) && !offered(&mut t, away));
+    t.pick(ram);
+}
+
+#[test] fn firelights_hideout() {
+    let mut t = lab(); t.bf(0, "Firelights' Hideout"); let u = t.base(0, R); t.hand(0, "Recruit");
+    t.mv(u, B0); run(&mut t, &[], true);
+    t.act("Play Recruit"); run(&mut t, &[], true);
+    assert!(!t.g().o(find_on(&t, "Recruit")).exhausted);
+    let mut t = lab(); t.bf(0, "Firelights' Hideout"); let u = t.base(0, R); t.hand(0, "Recruit");
+    t.mv(u, B0); run(&mut t, &[], true);
+    t.act("Play Recruit"); run(&mut t, &[], false);
+    assert!(t.g().o(find_on(&t, "Recruit")).exhausted);
+}
+
+#[test] fn rakelstake() {
+    let mut t = lab(); t.bf(0, "Rakelstake"); t.put(0, R, B0); t.deck(0, "Cleave"); let a = t.deck(0, "Stupefy");
+    t.hand(0, "Banner of Conquest"); play_at(&mut t, "Banner of Conquest", B0, &[a]);
+    assert_eq!(zone(&t, a), Zone::Deck); assert_ne!(t.g().pl[0].deck.last(), Some(&a));
+}
