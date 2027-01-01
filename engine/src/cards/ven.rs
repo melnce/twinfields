@@ -80,7 +80,7 @@ pub fn add(m: &mut Map) {
         "Plaza Guardian" => s().my_cost(|g, _, pc, c| c.less_e(g.n_gear(pc.p), 0)),
         "Swain, Visionary" => s().a(on(conquer()).when(|g, o| g.pl[g.ctrl(o)].played_kinds == 7).run(points(1, "Swain, Visionary"))),
         "Bottled Constellation" => s().a(on(start_main()).when(|g, o| g.board.iter().filter(|&&x| x != o && g.friends(x, o)).count() >= 3).may().x(X::KillOtherPerm).x(X::KillOtherPerm).x(X::KillOtherPerm).text("Kill 3 other friendly units or gear to score 1 point?").run(points(1, "Bottled Constellation"))),
-        "Jayce, Brilliant Inventor" => s().a(on(ev(E_PLAY, |g, c, e| match *e { Ev::Play { o, p, tok, .. } if o == c.me || (p == c.p && !tok && g.is_gear(o) && g.pl[p].gear_played == 1) => Some(Info::default()), _ => None })).may().t(anything().exhausted().f(|_, i, o| o != i.src)).text("Ready something?").run(readies())),
+        "Jayce, Brilliant Inventor" => s().a(on(ev(E_PLAY, |g, c, e| match *e { Ev::Play { o, p, tok, .. } if o == c.me || (p == c.p && !tok && !g.o(o).token && g.is_gear(o) && g.pl[p].gear_played == 1) => Some(Info::default()), _ => None })).may().t(anything().exhausted().f(|_, i, o| o != i.src)).text("Ready something?").run(readies())),
         "Mel, Newly Awakened" => s().flag(flag::UNCOUNTERABLE_EMP).a(on(play_me()).run(draws(1))),
         "Brutal Hunter" => emp(|c| { c.might += 2; kwn(c, Kw::Ganking, 1) }),
         "Fretful Feline" => s().a(on(readied_me()).run(grow_me(2))),
